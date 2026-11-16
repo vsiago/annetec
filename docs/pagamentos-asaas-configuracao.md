@@ -43,7 +43,7 @@ Ordem de decisão do clube (`apps/api/src/integrations/payments/provider.ts:56-6
 
 1. `billing_settings.gateway` do inquilino (override gravado pela tela ou pela API).
 2. Se for `null`, vale a env `PAYMENT_GATEWAY`.
-3. Se o resultado for `asaas`, o clube precisa ter a conta Asaas própria conectada (`tenant_asaas_accounts`). Sem ela, checkout, pagamento de cobrança, segunda via, cobrança manual e reativação respondem **409 `RECEBIMENTO_NAO_CONFIGURADO`** ("Este clube ainda não configurou o recebimento das mensalidades."); a automação pula o clube com um alerta no log. **Nunca** cai no simulado nem na conta da ANNETEC — o club-billing não usa `ASAAS_API_KEY`.
+3. Se o resultado for `asaas`, o clube precisa ter a conta Asaas própria conectada (`tenant_asaas_accounts`). Sem ela, checkout, pagamento de cobrança, segunda via, cobrança manual e reativação respondem **409 `RECEBIMENTO_NAO_CONFIGURADO`** ("Este clube ainda não configurou o recebimento das mensalidades."); a automação pula o clube com um alerta no log. **Nunca** cai no simulado nem na conta da ANNETEC — o club-billing não usa `ASAAS_API_KEY` (exceção deliberada: o clube da própria ANNETEC está conectado à chave da conta principal, ver "Exceção: o clube da própria ANNETEC", seção 5).
 
 A plataforma segue a lógica antiga com `platform_billing_settings.gateway` → `PLATFORM_PAYMENT_GATEWAY` → `simulated`, na conta da ANNETEC (`apps/api/src/modules/platform-billing/gateway.ts`); sem chave fora de produção ela ainda cai no simulado.
 
@@ -370,7 +370,7 @@ Eventos que os webhooks assinam (lista única em `integrations/asaas/webhook-eve
 
 Outros eventos são gravados na timeline mas não mudam estado. Não há prejuízo em marcá-los, mas não há ganho.
 
-Se a mesma conta Asaas servir a mais de um clube (ou ao clube e à plataforma), cada URL recebe todos os eventos da conta. O webhook do clube só aplica eventos de cobrança **daquele** clube (os de outro clube são logados e ignorados) e ignora o `externalReference` `plt_...`; o da plataforma faz o inverso. Todos respondem 200 e seguem.
+Se a mesma conta Asaas servir a mais de um clube (ou ao clube e à plataforma), cada URL recebe todos os eventos da conta. O webhook do clube só aplica eventos de cobrança **daquele** clube (os de outro clube são logados e ignorados) e ignora o `externalReference` `plt_...`; o da plataforma faz o inverso. Todos respondem 200 e seguem. É o caso do clube da própria ANNETEC, que recebe na conta principal (ver "Exceção: o clube da própria ANNETEC", seção 5).
 
 ### 8. Conectar o recebimento do clube e ativar o Asaas
 
@@ -574,7 +574,7 @@ pnpm test:api
 - Quem conecta é o **admin do clube** (Faturamento → Configurações → Recebimento), colando a chave de API da conta dele. O superadmin da ANNETEC também pode, para suporte; o resto da equipe só consulta.
 - A chave é validada no Asaas (`GET /myAccount/commercialInfo/` e `GET /myAccount/status/`) no ambiente indicado pelo prefixo, gravada **cifrada** em `tenant_asaas_accounts` (AES-256-GCM, chave derivada do `BETTER_AUTH_SECRET`) e nunca devolvida — a tela só vê os 4 últimos caracteres.
 - Ao conectar, a API cadastra na conta do clube o webhook `ANNETEC — Clube <slug>` → `<API_BASE_URL>/api/v1/webhooks/asaas/clube/<organizationId>`, com token aleatório próprio. O webhook só aplica eventos de cobranças daquele clube.
-- **Clube sem chave = sem venda.** Com gateway `asaas`, checkout, pagamento de cobrança, segunda via, cobrança manual e reativação respondem 409 `RECEBIMENTO_NAO_CONFIGURADO` ("Este clube ainda não configurou o recebimento das mensalidades."); a vitrine abre com `receivingConfigured: false`; a automação pula o clube (sincronização, geração de ciclo e cartão) com um alerta no log por clube, sem afetar os outros. **Nunca** cai na conta da ANNETEC.
+- **Clube sem chave = sem venda.** Com gateway `asaas`, checkout, pagamento de cobrança, segunda via, cobrança manual e reativação respondem 409 `RECEBIMENTO_NAO_CONFIGURADO` ("Este clube ainda não configurou o recebimento das mensalidades."); a vitrine abre com `receivingConfigured: false`; a automação pula o clube (sincronização, geração de ciclo e cartão) com um alerta no log por clube, sem afetar os outros. **Nunca** cai na conta da ANNETEC (exceto o clube da própria ANNETEC, ver "Exceção: o clube da própria ANNETEC" nesta seção).
 - A cobrança da plataforma (ANNETEC → clube) continua na conta da ANNETEC (`PLATFORM_ASAAS_API_KEY ?? ASAAS_API_KEY`), sem mudança.
 - `revenue_share_percent` continua sendo só um percentual no cálculo da fatura que a ANNETEC emite ao clube. **Não** é split.
 
@@ -634,6 +634,26 @@ Em vez de colar a chave da conta própria, o clube pode pedir que **a ANNETEC ge
 Transferência que fica pendente de autorização por mais de 24 h é cancelada pela automação (e a tentativa conta como falha).
 
 Endpoints novos — clube (`/api/v1/t/:tenantSlug/faturamento`, admin): `GET|POST /configuracoes/recebimento/gerenciada`, `POST /configuracoes/recebimento/gerenciada/atualizar-status`, `GET /configuracoes/recebimento/gerenciada/debitos`. Plataforma (`/api/v1/platform/contas-gerenciadas`, equipe lê, superadmin escreve): `GET /`, `GET /:orgId`, `POST /:orgId/aprovar|recusar|recuperar-chave|atualizar-status|debitar-agora|desconectar`, `PATCH /:orgId/debito-automatico`. Alertas de log a monitorar: `managed_account_key_not_saved`, `managed_account_create_inconclusive`, `auto_debit_refund_required` (débito numa fatura já paga: devolver ao clube por transferência manual **pelo painel** da ANNETEC para a carteira da subconta — pela API ela seria recusada pelo webhook de validação), `auto_debit_gateway_charge_open` (cancelar a cobrança no Asaas da ANNETEC), `auto_debit_orphan`, `auto_debit_unexpected`, `auto_debit_reference_mismatch` (transferência com a referência da tentativa mas valor/carteira diferentes: não adotada), `managed_account_owned_by_other_club` (recuperação de chave recusada: a subconta é de outro clube). Destino do débito: sempre a carteira de `GET /v3/wallets` da chave da plataforma; `PLATFORM_ASAAS_WALLET_ID`, se preenchida, precisa ser essa carteira (senão o débito é bloqueado).
+
+### Exceção: o clube da própria ANNETEC
+
+Única exceção deliberada à regra "o clube nunca cai na conta da ANNETEC". Registrada em produção em 16/11/2026.
+
+- **O que é:** o clube próprio da ANNETEC (slug `clube-annetec`, organização `52af592b-c639-40d6-abd8-62cecbcecda5`, mesmo CNPJ da ANNETEC, 38.821.517/0001-14) recebe as mensalidades dos associados na **conta Asaas principal da ANNETEC**, a mesma da cobrança da plataforma. Foi conectado pela opção 1 (chave de API, `source = 'api_key'`), em produção.
+- **Por quê:** a subconta gerenciada não pode ser criada para esse clube. O Asaas recusa com "O CNPJ ... já está em uso" (é o CNPJ da conta principal). O pedido de conta gerenciada foi encerrado como recusado, com esse motivo.
+- **Todos os outros clubes** seguem a regra geral: conta própria ou subconta, nunca a conta da ANNETEC.
+
+**Por que é seguro (conforme o código):**
+
+- A conta principal passa a ter dois webhooks: `ANNETEC plataforma` (`/api/v1/webhooks/asaas-plataforma`) e `ANNETEC — Clube clube-annetec` (`/api/v1/webhooks/asaas/clube/<orgId>`). Cada handler só reconhece as próprias cobranças (a plataforma pelo `externalReference` `plt_…` ou por `gatewayChargeId` em `platform_charges`; o clube por `club_charges`) e responde 200 `ignored` às do outro módulo.
+- O débito automático da mensalidade da plataforma só age em contas `source = 'subaccount'`: nunca tenta transferir da conta principal para ela mesma. A plataforma também não cobra mensalidade do clube da ANNETEC.
+
+**Pontos de atenção:**
+
+- O dinheiro do clube e a receita da plataforma ficam no **mesmo saldo** do Asaas. A separação é feita pelos relatórios de cobrança de cada módulo.
+- O cliente Asaas é reaproveitado por CPF/CNPJ na conta inteira: um associado com o mesmo documento de um cliente da plataforma usa o mesmo cadastro de cliente no Asaas.
+- **Rotação da chave da ANNETEC:** além de trocar `PLATFORM_ASAAS_API_KEY` (ou `ASAAS_API_KEY`) no servidor, é preciso **reconectar o clube da ANNETEC** em Configurações → Recebimento, com a chave nova.
+- Em 16/11/2026 os dados bancários da conta principal estavam pendentes no Asaas. Isso não impede receber, só sacar.
 
 ### Próximos passos (fora desta etapa)
 
