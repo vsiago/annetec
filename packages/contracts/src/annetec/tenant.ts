@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { cep, cnpj, email, hexColor, slug, telefone, uf, uuid } from '../common/primitives'
-import { tenantKind, tenantStatus } from './enums'
+import { tenantKind, tenantSegment, tenantStatus } from './enums'
 
 export const tenantAddress = z.object({
   cep,
@@ -64,6 +64,10 @@ export const updateTenantBrandColorsInput = z.object({
   secondaryColor: hexColor,
 })
 export type UpdateTenantBrandColorsInput = z.infer<typeof updateTenantBrandColorsInput>
+
+/** `PATCH /t/:tenantSlug/segmento` — o admin do clube troca o tipo de negócio. */
+export const updateTenantSegmentInput = z.object({ segment: tenantSegment })
+export type UpdateTenantSegmentInput = z.infer<typeof updateTenantSegmentInput>
 
 /**
  * Credenciais da integração Digital Saúde por inquilino. Cada inquilino é uma
@@ -137,6 +141,8 @@ export const tenant = z.object({
   planId: uuid,
   status: tenantStatus,
   kind: tenantKind.default('operator'),
+  /** `organizacao` (padrão) ou `clinica`. Criação sem o campo vale `organizacao`. */
+  segment: tenantSegment.default('organizacao'),
   createdAt: z.string().datetime(),
   trialEndsAt: z.string().datetime().nullable(),
 })

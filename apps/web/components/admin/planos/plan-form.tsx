@@ -57,6 +57,7 @@ import {
   type PlanFormState,
 } from '@/lib/adapters/planos'
 import { cn } from '@/lib/utils'
+import { PlanServiceTable } from '@/components/admin/servicos/plan-service-table'
 import { AffixInput, CoverageEditor } from './coverage-editor'
 
 type TextKey = {
@@ -125,6 +126,11 @@ export function PlanForm({
   const preview = useMemo(() => lenientPlanFromForm(form), [form])
   const audiences = useMemo(() => planAudiences([...plans]), [plans])
   const individual = preview.maxDependents === 0
+  // Desconto padrão digitado (ainda não salvo): a tabela de serviços recalcula com ele.
+  const balcaoDiscount = useMemo(() => {
+    const value = Number(form.balcaoDescontoPercentual.trim().replace(',', '.'))
+    return form.balcaoDescontoPercentual.trim() && Number.isFinite(value) ? Math.min(Math.max(value, 0), 100) : null
+  }, [form.balcaoDescontoPercentual])
   const effective = enabledMethods ? effectivePaymentMethods(preview, enabledMethods) : null
 
   // Fechar ou recarregar a aba com alteração pendente pede confirmação ao navegador.
@@ -875,6 +881,33 @@ export function PlanForm({
               Gerar a partir das coberturas
             </Button>
           </FormSection>
+
+          <section
+            id="secao-servicos"
+            aria-labelledby="secao-servicos-titulo"
+            className="scroll-mt-20 rounded-2xl border border-border/60 bg-card p-5 sm:p-6 lg:scroll-mt-24"
+          >
+            <header className="mb-6">
+              <h2 id="secao-servicos-titulo" className="text-base font-semibold text-foreground">
+                Tabela de serviços
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Quanto o associado deste plano paga em cada serviço do catálogo, comparado ao preço particular.
+              </p>
+            </header>
+            {plan ? (
+              <PlanServiceTable
+                slug={slug}
+                planId={plan.id}
+                defaultDiscount={balcaoDiscount}
+              />
+            ) : (
+              <p className="rounded-xl border border-dashed border-border px-4 py-5 text-sm text-muted-foreground">
+                A tabela de serviços fica disponível depois de salvar o plano. Salve e volte aqui para definir o
+                preço de cada serviço.
+              </p>
+            )}
+          </section>
         </div>
       </div>
 

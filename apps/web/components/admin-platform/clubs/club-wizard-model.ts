@@ -14,7 +14,10 @@ import {
  * @annetec/contracts) e a montagem do corpo do `POST /platform/tenants`.
  */
 
+export type ClubSegment = 'organizacao' | 'clinica'
+
 export interface ClubValues {
+  segment: ClubSegment
   name: string
   slug: string
   document: string
@@ -41,6 +44,7 @@ export const DEFAULT_PRIMARY_COLOR = '#E84364'
 export const DEFAULT_SECONDARY_COLOR = '#26365F'
 
 export const EMPTY_CLUB: ClubValues = {
+  segment: 'organizacao',
   name: '',
   slug: '',
   document: '',
@@ -185,6 +189,7 @@ export const validateOwnerStep = zodFields<ClubValues>(createTenantInput.pick({ 
 /** Corpo que a API recebe (logo e ícone vão depois, pelas rotas de envio). Texto vazio de campo opcional some. */
 export function toClubPayload(values: ClubValues) {
   return {
+    segment: values.segment,
     name: trim(values.name),
     legalName: trim(values.legalName),
     slug: trimSlug(values.slug),

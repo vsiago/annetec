@@ -191,6 +191,8 @@ const envSchema = z.object({
 
   /** Consulta de CNPJ na contratação. Os CNPJs de demonstração respondem sem rede em qualquer modo. */
   CNPJ_LOOKUP_PROVIDER: z.preprocess(emptyAsUndefined, z.enum(['brasilapi', 'simulated']).default('brasilapi')),
+  /** Provedor reserva quando a BrasilAPI falha ou não acha o CNPJ. */
+  CNPJ_LOOKUP_FALLBACK_PROVIDER: z.preprocess(emptyAsUndefined, z.enum(['opencnpj', 'none']).default('opencnpj')),
   CNPJ_LOOKUP_TIMEOUT_MS: z.preprocess(emptyAsUndefined, z.coerce.number().int().positive().default(6_000)),
   CNPJ_LOOKUP_CACHE_TTL_SECONDS: z.preprocess(emptyAsUndefined, z.coerce.number().int().nonnegative().default(86_400)),
 

@@ -1,3 +1,4 @@
+import type { SimulacaoBalcao } from '@annetec/contracts'
 import { formatarCelular, formatarCpf } from '../ui/mascaras'
 
 export type PassoAtendimento = 'pessoa' | 'dados' | 'oferta' | 'resultado'
@@ -11,11 +12,18 @@ export type DadosPessoa = {
   servico: string
 }
 
+/** Simulação do servidor para um serviço do catálogo: uma linha por plano (`resolveMemberPrice`). */
+export type SimulacaoServico = { servicoId: string; porPlano: Record<string, SimulacaoBalcao> }
+
 export type Rascunho = {
   passo: PassoAtendimento
   dados: DadosPessoa
   valor: number
   planoId: string | null
+  /** Serviço do catálogo escolhido; `null` = serviço digitado à mão. */
+  servicoId: string | null
+  /** O que o servidor calculou para `servicoId`; é o valor que o resumo e o WhatsApp mostram. */
+  simulacao: SimulacaoServico | null
   busca: { tipo: 'cpf' | 'telefone'; texto: string }
   leadEncontrado: boolean
   /** Volta para este passo depois de corrigir um dado que faltava. */
@@ -29,6 +37,8 @@ export const RASCUNHO_INICIAL: Rascunho = {
   dados: DADOS_VAZIOS,
   valor: 0,
   planoId: null,
+  servicoId: null,
+  simulacao: null,
   busca: { tipo: 'cpf', texto: '' },
   leadEncontrado: false,
   retorno: null,

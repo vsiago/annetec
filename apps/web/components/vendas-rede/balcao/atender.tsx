@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { toast } from 'sonner'
-import type { AtendimentoBalcaoInput, ResultadoBalcao, VendasPessoaBalcao, VendasPlanoBalcao } from '@annetec/contracts'
+import type { AtendimentoBalcaoInput, ResultadoBalcao, PublicTenantService, VendasPessoaBalcao, VendasPlanoBalcao } from '@annetec/contracts'
 import { balcaoPlanosAction, balcaoRegistrarAtendimentoAction } from '@/lib/actions/vendas-balcao-api'
 import { BotaoTexto } from './campo'
 import { Concluido, type ConcluidoInfo } from './concluido'
@@ -13,6 +13,7 @@ import { PassoDados } from './passo-dados'
 import { PassoOferta } from './passo-oferta'
 import { PassoPessoa } from './passo-pessoa'
 import { PassoResultado, type ExtraRegistro } from './passo-resultado'
+import { useComparativo } from './use-comparativo'
 import {
   RASCUNHO_INICIAL,
   dataOuUndefined,
@@ -23,8 +24,12 @@ import {
   type DadosPessoa,
   type PassoAtendimento,
   type Rascunho,
+  type SimulacaoServico,
 } from './rascunho'
 import { mensagemDoErro } from '@/lib/vendas-rede/erros'
+
+/** O rascunho ainda não reflete o serviço do catálogo (nome ou valor diferentes). */
+const servicoDesatualizado = (r: Rascunho, s: PublicTenantService): boolean => r.dados.servico !== s.name || r.valor !== s.privatePrice
 
 const ORDEM: PassoAtendimento[] = ['pessoa', 'dados', 'oferta', 'resultado']
 const ANTERIOR: Record<PassoAtendimento, PassoAtendimento | null> = { pessoa: null, dados: 'pessoa', oferta: 'dados', resultado: 'oferta' }
@@ -50,18 +55,22 @@ function textoDoQueFalta(chaves: string[]): string {
   return `Falta preencher: ${lista}.`
 }
 
-function montarInput(r: Rascunho, resultado: ResultadoBalcao, extra?: ExtraRegistro): AtendimentoBalcaoInput {
+function montarInput(r: Rascunho, resultado: ResultadoBalcao, catalogo: PublicTenantService[] | undefined, extra?: ExtraRegistro): AtendimentoBalcaoInput {
   const d = r.dados
   const documento = soDigitos(d.documento)
   const telefone = soDigitos(d.telefone)
+  // Só vale o serviço do catálogo se o catálogo carregou e ainda contém o serviço (senão vai o que foi digitado).
+  const servicoId = r.servicoId && catalogo?.some(c => c.id === r.servicoId) ? r.servicoId : null
   return {
     nome: d.nome.trim(),
     documento: documento || undefined,
     telefone: telefone || undefined,
     email: d.email.trim() || undefined,
     dataNascimento: dataOuUndefined(d.dataNascimento),
-    servico: d.servico.trim(),
-    valorTabela: r.valor,
+    // Com serviço do catálogo, nome e valor saem do catálogo no servidor.
+    servicoId: servicoId ?? undefined,
+    servico: servicoId ? undefined : d.servico.trim(),
+    valorTabela: servicoId ? undefined : r.valor,
     planoId: r.planoId ?? undefined,
     resultado,
     observacoes: extra?.observacoes,
@@ -109,12 +118,27 @@ export function AtenderPagina() {
   const [planos, setPlanos] = useState<VendasPlanoBalcao[] | null>(null)
   const [erroPlanos, setErroPlanos] = useState<string | null>(null)
   const topo = useRef<HTMLDivElement>(null)
+  const comparativo = useComparativo(slug)
 
   useEffect(() => {
     const salvo = lerRascunho(slug)
-    if (salvo) setR(salvo)
+    // Links do comparativo (`/balcao?planoId=&servicoId=`) pré-selecionam plano e serviço.
+    const query = new URLSearchParams(window.location.search)
+    const planoQuery = query.get('planoId')
+    const servicoQuery = query.get('servicoId')
+    const base = salvo ?? RASCUNHO_INICIAL
+    setR(planoQuery || servicoQuery ? { ...base, planoId: planoQuery ?? base.planoId, servicoId: servicoQuery ?? base.servicoId } : base)
     setPronto(true)
   }, [slug])
+
+  // Preenche nome e valor do serviço vindo do rascunho ou da URL; se ele saiu do catálogo, volta ao modo digitado.
+  useEffect(() => {
+    const catalogo = comparativo.dados?.services
+    if (!pronto || !catalogo || !r.servicoId) return
+    const s = catalogo.find(c => c.id === r.servicoId)
+    if (!s) setR(a => ({ ...a, servicoId: null }))
+    else if (servicoDesatualizado(r, s)) setR(a => ({ ...a, valor: s.privatePrice, dados: { ...a.dados, servico: s.name } }))
+  }, [pronto, comparativo.dados, r])
 
   useEffect(() => {
     if (pronto && !concluido) gravarRascunho(slug, r)
@@ -158,6 +182,29 @@ export function AtenderPagina() {
 
   const plano = planos?.find(p => p.id === r.planoId)
 
+  /** Digitar serviço ou valor à mão larga o serviço do catálogo: o que vale é o digitado. */
+  const digitarServico = (servico: string) => {
+    mudarDados({ servico })
+    setR(a => (a.servicoId ? { ...a, servicoId: null } : a))
+  }
+  const digitarValor = (valor: number) => setR(a => ({ ...a, valor, servicoId: null }))
+  const guardarSimulacao = useCallback((simulacao: SimulacaoServico) => setR(a => (a.servicoId === simulacao.servicoId ? { ...a, simulacao } : a)), [])
+
+  /** `null` = "Outro serviço (digitar)": larga o serviço do catálogo e o valor dele. */
+  const escolherServico = (s: PublicTenantService | null) => {
+    setErros(e => {
+      const { servico: _s, valorTabela: _v, ...resto } = e
+      return resto
+    })
+    setR(a =>
+      s
+        ? { ...a, servicoId: s.id, valor: s.privatePrice, dados: { ...a.dados, servico: s.name } }
+        : a.servicoId
+          ? { ...a, servicoId: null, valor: 0, dados: { ...a.dados, servico: '' } }
+          : a,
+    )
+  }
+
   function aposFalha(res: { error: string; code?: string; fieldErrors?: Record<string, string> }) {
     const campos = res.fieldErrors ?? {}
     if (Object.keys(campos).length > 0) {
@@ -182,7 +229,7 @@ export function AtenderPagina() {
       return
     }
     setEnviando(resultado)
-    const res = await balcaoRegistrarAtendimentoAction(slug, montarInput(r, resultado, extra))
+    const res = await balcaoRegistrarAtendimentoAction(slug, montarInput(r, resultado, comparativo.dados?.services, extra))
     setEnviando(null)
     if (!res.success) {
       aposFalha(res)
@@ -198,6 +245,10 @@ export function AtenderPagina() {
       servico: r.dados.servico.trim(),
       valorTabela: r.valor,
       plano,
+      simulacao: plano && r.simulacao && r.simulacao.servicoId === r.servicoId ? r.simulacao.porPlano[plano.id] : undefined,
+      comCatalogo: Boolean(r.servicoId),
+      documento: r.dados.documento,
+      email: r.dados.email.trim(),
       checkout: res.data.checkout,
       forma: extra?.formaPagamento,
       unidade,
@@ -309,10 +360,15 @@ export function AtenderPagina() {
           erroPlanos={erroPlanos}
           recarregarPlanos={() => void carregarPlanos()}
           servico={r.dados.servico}
-          aoMudarServico={servico => mudarDados({ servico })}
+          aoMudarServico={digitarServico}
           valor={r.valor}
-          aoMudarValor={valor => setR(a => ({ ...a, valor }))}
+          aoMudarValor={digitarValor}
+          simulacao={r.simulacao}
+          aoSimular={guardarSimulacao}
           planoId={r.planoId}
+          servicoId={r.servicoId}
+          aoEscolherServico={escolherServico}
+          comparativo={comparativo}
           erros={erros}
           aoEscolher={(p, valor) => {
             setErros({})
@@ -334,6 +390,9 @@ export function AtenderPagina() {
           dados={r.dados}
           valor={r.valor}
           plano={plano}
+          servicoId={r.servicoId}
+          simulacao={r.simulacao}
+          aoSimular={guardarSimulacao}
           enviando={enviando}
           erroGeral={erroGeral}
           aoRegistrar={(res, extra) => void registrar(res, extra)}

@@ -5,6 +5,7 @@ import { Hero } from '@/components/site/hero'
 import { NetworkPreview } from '@/components/site/network'
 import { PartnerSection } from '@/components/site/partner-section'
 import { PlansSection } from '@/components/site/plans'
+import { ServicesSavingsBlock } from '@/components/site/services-table'
 import { SiteShell } from '@/components/site/site-shell'
 import { FaqSection, Testimonials } from '@/components/site/trust'
 import { FinalCta, Guarantees, HowItWorks, PainSolution, SocialProofBar } from '@/components/site/value-sections'
@@ -25,11 +26,12 @@ export default function TenantLandingPage() {
       <BenefitsGrid />
       <SavingsSimulator />
       <PlansSection tone="white" />
-      <NetworkPreview tone="soft" />
-      <Testimonials tone="white" />
-      <Guarantees tone="soft" />
-      <FaqSection tone="white" />
-      <PartnerSection tone="soft" />
+      <ServicesSavingsBlock tone="soft" />
+      <NetworkPreview tone="white" />
+      <Testimonials tone="soft" />
+      <Guarantees tone="white" />
+      <FaqSection tone="soft" />
+      <PartnerSection tone="white" />
       <FinalCta />
     </SiteShell>
   )

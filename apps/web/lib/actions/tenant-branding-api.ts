@@ -1,7 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import type { TenantBranding, UpdateTenantBrandColorsInput } from '@annetec/contracts'
+import type { Tenant, TenantBranding, UpdateTenantBrandColorsInput, UpdateTenantSegmentInput } from '@annetec/contracts'
 import { apiFetch } from '@/lib/api/client'
 import { run, type ActionResult } from './_api-result'
 
@@ -21,6 +21,24 @@ export async function updateTenantBrandColorsAction(
       body: input,
     })
     // Nada do clube fica em cache de dados, mas a metadata (theme_color do manifest) e o cache do roteador sim.
+    revalidatePath(`/${slug}`, 'layout')
+    return data
+  })
+}
+
+/**
+ * Tipo de negócio do clube (organização ou clínica), pelo admin do próprio
+ * clube — `PATCH /api/v1/t/:slug/segmento`. Devolve o cadastro atualizado.
+ */
+export async function updateTenantSegmentAction(
+  slug: string,
+  input: UpdateTenantSegmentInput,
+): Promise<ActionResult<Tenant>> {
+  return run(async () => {
+    const { data } = await apiFetch<Tenant>(`/api/v1/t/${encodeURIComponent(slug)}/segmento`, {
+      method: 'PATCH',
+      body: input,
+    })
     revalidatePath(`/${slug}`, 'layout')
     return data
   })

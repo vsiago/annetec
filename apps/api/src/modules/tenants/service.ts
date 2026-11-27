@@ -157,6 +157,7 @@ export const tenantsService = {
       branding: input.branding,
       planId: input.planId,
       status: input.status,
+      segment: input.segment ?? 'organizacao',
       trialEndsAt: input.status === 'trial' ? new Date(Date.now() + 30 * 86_400_000) : null,
     })
 
@@ -191,6 +192,7 @@ export const tenantsService = {
         ...(input.branding !== undefined ? { branding: mergeBrandColors(stored, input.branding) } : {}),
         ...(input.planId !== undefined ? { planId: input.planId } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
+        ...(input.segment !== undefined ? { segment: input.segment } : {}),
         updatedAt: new Date(),
       })
       .where(eq(tenantProfiles.organizationId, id))
@@ -654,6 +656,7 @@ function toDomain(org: OrgRow, profile: ProfileRow): Tenant {
     planId: profile.planId!,
     status: profile.status,
     kind: profile.kind,
+    segment: profile.segment,
     createdAt: profile.createdAt.toISOString(),
     trialEndsAt: profile.trialEndsAt?.toISOString() ?? null,
   }

@@ -179,6 +179,7 @@ function buildView(bundle: ProposalBundle, ctx: ViewContext, forApplicant: boole
     legalForm: proposal.legalForm,
     cnpj: proposal.cnpj,
     applicant: proposal.applicant,
+    segment: proposal.segment ?? null,
     plan: {
       planId: proposal.planId,
       expectedLives: proposal.expectedLives,

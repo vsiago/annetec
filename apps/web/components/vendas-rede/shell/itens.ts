@@ -17,6 +17,7 @@ export type IconeMenu =
   | 'regras'
   | 'atender'
   | 'historico'
+  | 'comparativo'
 
 export type ItemMenu = {
   href: string
@@ -31,10 +32,11 @@ const junta = (base: string, caminho: string): string => {
   return caminho ? `${raiz}${caminho}` : raiz || '/'
 }
 
-/** Menu da casca balcão: Atender · Hoje · Histórico · Ajustes. */
+/** Menu da casca balcão: Atender · Comparativo · Hoje · Histórico · Ajustes. */
 export function itensDoBalcao(basePath: string): ItemMenu[] {
   return [
     { href: junta(basePath, ''), label: 'Atender', icon: 'atender' },
+    { href: junta(basePath, '/comparativo'), label: 'Comparativo', icon: 'comparativo' },
     { href: junta(basePath, '/hoje'), label: 'Hoje', icon: 'hoje' },
     { href: junta(basePath, '/historico'), label: 'Histórico', icon: 'historico' },
     { href: junta(basePath, '/ajustes'), label: 'Ajustes', icon: 'ajustes' },
@@ -49,7 +51,7 @@ export function itensDoBalcao(basePath: string): ItemMenu[] {
  *  - supervisor: Hoje · Funil · Equipe · Resultados · Comissões · Ajustes
  *  - gerente: Hoje · Funil · Rede · Resultados · Comissões · Ajustes
  *  - master: Hoje · Funil · Rede · Resultados · Comissões · Regras · Ajustes
- *  - balcao: Atender · Hoje · Histórico · Ajustes
+ *  - balcao: Atender · Comparativo · Hoje · Histórico · Ajustes
  */
 export function itensDoPapel(papel: PapelComercial, basePath: string): ItemMenu[] {
   const rota = (caminho: string) => junta(basePath, caminho)

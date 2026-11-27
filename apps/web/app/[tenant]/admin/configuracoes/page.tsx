@@ -1,7 +1,14 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
 import { BadgeCheck, ChevronRight, Landmark, Package, UserCog, Wallet } from 'lucide-react'
+import { TENANT_SEGMENT_LABELS, type TenantSegment } from '@annetec/contracts'
+import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { updateTenantSegmentAction } from '@/lib/actions/tenant-branding-api'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { BrandIdentityCard } from '@/components/admin/brand-identity-card'
 import { PageHeader } from '@/components/dashboard/page-header'
@@ -81,6 +88,7 @@ export default function AdminConfiguracoesPage() {
             <Field label="Endereço do portal" value={`/${tenant.slug}`} />
             <Field label="E-mail principal" value={tenant.email || '—'} />
             <Field label="Telefone" value={tenant.phone || '—'} />
+            <SegmentField slug={tenant.slug} current={tenant.segment ?? 'organizacao'} />
             <div className="sm:col-span-2">
               <Field label="Endereço" value={addressText} />
             </div>
@@ -125,6 +133,58 @@ function Field({ label, value }: { label: string; value: string }) {
     <div className="space-y-0.5">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="whitespace-pre-line text-sm font-medium text-foreground">{value}</p>
+    </div>
+  )
+}
+
+function SegmentField({ slug, current }: { slug: string; current: TenantSegment }) {
+  const { refresh } = useTenant()
+  const router = useRouter()
+  const [value, setValue] = useState<TenantSegment>(current)
+  const [saving, setSaving] = useState(false)
+  const [lastCurrent, setLastCurrent] = useState(current)
+  // O clube foi relido (depois de salvar ou por outra aba): acompanha o valor gravado.
+  if (current !== lastCurrent) {
+    setLastCurrent(current)
+    setValue(current)
+  }
+
+  async function save() {
+    setSaving(true)
+    const result = await updateTenantSegmentAction(slug, { segment: value })
+    setSaving(false)
+    if (!result.success) {
+      toast.error('Não foi possível salvar o tipo de negócio', { description: result.error })
+      return
+    }
+    toast.success('Tipo de negócio salvo', { description: TENANT_SEGMENT_LABELS[result.data.segment ?? value] })
+    await refresh()
+    router.refresh()
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-muted-foreground">Tipo de negócio</p>
+      <div className="flex items-center gap-2">
+        <Select value={value} onValueChange={next => setValue(next as TenantSegment)} disabled={saving}>
+          <SelectTrigger className="w-full max-w-56" aria-label="Tipo de negócio">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(TENANT_SEGMENT_LABELS) as TenantSegment[]).map(key => (
+              <SelectItem key={key} value={key}>
+                {TENANT_SEGMENT_LABELS[key]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button size="sm" onClick={save} disabled={saving || value === current}>
+          {saving ? 'Salvando…' : 'Salvar'}
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Clínica libera o catálogo de serviços com preço particular e desconto por plano
+      </p>
     </div>
   )
 }

@@ -35,6 +35,8 @@ vi.mock('@/db/client', async () => {
       schema.clubSubscriptions,
       schema.platformOnboardingProposals,
       schema.notifications,
+      schema.tenantServices,
+      schema.clubPlanServicePrices,
     ],
     uniques: [{ table: schema.notifications, keys: ['audience', 'dedupeKey'] }],
     beforeWrite: (kind, table, values) => {
@@ -571,5 +573,91 @@ describe('balcão: atendimento atômico e idempotente', () => {
     expect(leadRow(leadId)).toMatchObject({ etapa: 'perdido', motivoPerda: 'Achou caro', agenteId: ID.balcaoA, origem: 'balcao' })
     expect(res.body.data.lead).toMatchObject({ id: leadId, etapa: 'perdido' })
     expect(eventosDe(leadId).map(e => e.tipo)).toEqual(['criado', 'atendimento_balcao', 'etapa', 'etapa'])
+  })
+})
+
+const SERVICO_CARDIO = uid(7001)
+const SERVICO_INATIVO = uid(7002)
+const SERVICO_B = uid(7003)
+
+function semearCatalogo() {
+  const agora = new Date()
+  mem().insertRow(schema.tenantServices, { id: SERVICO_CARDIO, organizationId: CLUBE_A.id, name: 'Consulta cardiologia', specialty: 'Cardiologia', privatePrice: '250.00', active: true, sortOrder: 0, createdAt: agora, updatedAt: agora })
+  mem().insertRow(schema.tenantServices, { id: SERVICO_INATIVO, organizationId: CLUBE_A.id, name: 'Antigo', privatePrice: '50.00', active: false, sortOrder: 0, createdAt: agora, updatedAt: agora })
+  mem().insertRow(schema.tenantServices, { id: SERVICO_B, organizationId: CLUBE_B.id, name: 'Do B', privatePrice: '80.00', active: true, sortOrder: 0, createdAt: agora, updatedAt: agora })
+  // Básico: preço fixo de R$ 200 na cardiologia. Plus: sem nada (vale o padrão de 40%).
+  mem().insertRow(schema.clubPlanServicePrices, { id: uid(7101), organizationId: CLUBE_A.id, planId: PLANO_BASICO, serviceId: SERVICO_CARDIO, discountPercent: null, memberPrice: '200.00', createdAt: agora, updatedAt: agora })
+}
+
+describe('balcão: serviço do catálogo (servicoId)', () => {
+  it('simular: valor de tabela e preço com plano saem do catálogo; o digitado é ignorado', async () => {
+    semearCatalogo()
+    const res = await call('u-balcaoA', 'POST', `${B('clube-a')}/simular`, { servicoId: SERVICO_CARDIO, valorTabela: 999 })
+    expect(res.status).toBe(200)
+    expect(res.body.data).toEqual([
+      {
+        planoId: PLANO_PLUS,
+        planoNome: 'Clube Plus',
+        descontoPercentual: 40,
+        precoMensal: 49.9,
+        adesao: 20,
+        valorComPlano: 150,
+        economiaNaConsulta: 100,
+        economiaAnual12: 1200,
+        consultasParaCompensar: 1,
+        valorTabela: 250,
+        servicoId: SERVICO_CARDIO,
+        servicoNome: 'Consulta cardiologia',
+        origemPreco: 'plan_default',
+      },
+      {
+        planoId: PLANO_BASICO,
+        planoNome: 'Clube Básico',
+        descontoPercentual: 20,
+        precoMensal: 29.9,
+        adesao: 0,
+        valorComPlano: 200,
+        economiaNaConsulta: 50,
+        economiaAnual12: 600,
+        consultasParaCompensar: 1,
+        valorTabela: 250,
+        servicoId: SERVICO_CARDIO,
+        servicoNome: 'Consulta cardiologia',
+        origemPreco: 'member_price',
+      },
+    ])
+  })
+
+  it('simular: serviço inativo, de outro clube ou inexistente dá 404; sem serviço nem valor dá 400', async () => {
+    semearCatalogo()
+    for (const servicoId of [SERVICO_INATIVO, SERVICO_B, uid(7999)]) {
+      expect((await call('u-balcaoA', 'POST', `${B('clube-a')}/simular`, { servicoId })).status).toBe(404)
+    }
+    expect((await call('u-balcaoA', 'POST', `${B('clube-a')}/simular`, {})).status).toBe(400)
+  })
+
+  it('registrar com servicoId: nome, valor e preço com plano do catálogo, servicoId gravado', async () => {
+    semearCatalogo()
+    const res = await call('u-balcaoA', 'POST', `${B('clube-a')}/atendimentos`, { nome: 'Ana', telefone: CEL, servicoId: SERVICO_CARDIO, planoId: PLANO_BASICO, resultado: 'vai_pensar' })
+    expect(res.status).toBe(201)
+    const { atendimento } = res.body.data
+    expect(atendimento).toMatchObject({ servico: 'Consulta cardiologia', servicoId: SERVICO_CARDIO, valorTabela: 250, descontoPercentual: 20, valorComPlano: 200, planoId: PLANO_BASICO })
+    expect(atendimentosDb()[0]).toMatchObject({ servicoId: SERVICO_CARDIO, servico: 'Consulta cardiologia' })
+    const evento = eventosDe(atendimento.leadId).find(e => e.tipo === 'atendimento_balcao')!
+    expect(evento.dados).toEqual({ servico: 'Consulta cardiologia', servicoId: SERVICO_CARDIO, valorTabela: 250, desconto: 20, planoId: PLANO_BASICO })
+
+    // Sem plano: paga o particular.
+    const semPlano = await call('u-balcaoA', 'POST', `${B('clube-a')}/atendimentos`, { nome: 'Bia', servicoId: SERVICO_CARDIO, resultado: 'so_informacao' })
+    expect(semPlano.status).toBe(201)
+    expect(semPlano.body.data.atendimento).toMatchObject({ valorTabela: 250, descontoPercentual: 0, valorComPlano: 250, servicoId: SERVICO_CARDIO })
+  })
+
+  it('registrar sem servicoId continua exigindo serviço e valor; serviço de outro clube dá 404', async () => {
+    semearCatalogo()
+    const semServico = await call('u-balcaoA', 'POST', `${B('clube-a')}/atendimentos`, { nome: 'Ana', resultado: 'so_informacao' })
+    expect(semServico.status).toBe(400)
+    const outroClube = await call('u-balcaoA', 'POST', `${B('clube-a')}/atendimentos`, { nome: 'Ana', servicoId: SERVICO_B, resultado: 'so_informacao' })
+    expect(outroClube.status).toBe(404)
+    expect(atendimentosDb()).toHaveLength(0)
   })
 })

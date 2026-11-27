@@ -6,6 +6,7 @@ import {
   Link2,
   type LucideIcon,
   Network,
+  Scale,
   ScanSearch,
   Settings,
   SlidersHorizontal,
@@ -34,6 +35,7 @@ export const ICONES: Record<IconeMenu, LucideIcon> = {
   regras: SlidersHorizontal,
   atender: ScanSearch,
   historico: History,
+  comparativo: Scale,
 }
 
 

@@ -50,11 +50,12 @@ export function usePlatformOffers() {
   return { offers, error, loading, reload }
 }
 
+/** `cnpj` = dígitos a que o estado se refere (em `idle`, vazio): quem aplica a resposta confere com o CNPJ atual. */
 export type CnpjLookupState =
-  | { state: 'idle' }
-  | { state: 'loading' }
-  | { state: 'done'; response: PublicCnpjLookupResponse }
-  | { state: 'error'; message: string }
+  | { state: 'idle'; cnpj: string }
+  | { state: 'loading'; cnpj: string }
+  | { state: 'done'; cnpj: string; response: PublicCnpjLookupResponse }
+  | { state: 'error'; cnpj: string; message: string }
 
 /**
  * Consulta a Receita assim que o CNPJ fica completo e válido (com pequena
@@ -63,24 +64,24 @@ export type CnpjLookupState =
  */
 export function useCnpjLookup(cnpj: string) {
   const digits = onlyDigits(cnpj)
-  const [lookup, setLookup] = useState<CnpjLookupState>({ state: 'idle' })
+  const [lookup, setLookup] = useState<CnpjLookupState>({ state: 'idle', cnpj: '' })
   const sequence = useRef(0)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     const id = ++sequence.current
     if (digits.length !== 14 || !isValidCnpj(digits)) {
-      setLookup({ state: 'idle' })
+      setLookup({ state: 'idle', cnpj: '' })
       return
     }
-    setLookup({ state: 'loading' })
+    setLookup({ state: 'loading', cnpj: digits })
     const timer = window.setTimeout(async () => {
       try {
         const result = await lookupCnpjAction(digits)
         if (id !== sequence.current) return
-        setLookup(result.success ? { state: 'done', response: result.data } : { state: 'error', message: result.error })
+        setLookup(result.success ? { state: 'done', cnpj: digits, response: result.data } : { state: 'error', cnpj: digits, message: result.error })
       } catch {
-        if (id === sequence.current) setLookup({ state: 'error', message: FALHA })
+        if (id === sequence.current) setLookup({ state: 'error', cnpj: digits, message: FALHA })
       }
     }, 300)
     return () => window.clearTimeout(timer)

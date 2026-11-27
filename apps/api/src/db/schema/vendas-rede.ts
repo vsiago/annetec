@@ -51,6 +51,7 @@ import {
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
 import { organization, user } from './auth'
+import { tenantServices } from './servicos'
 
 /**
  * REDE COMERCIAL (`vendas-rede`) — ver `docs/rede-comercial.md`.
@@ -379,8 +380,10 @@ export const vendasAtendimentosBalcao = pgTable(
     nome: text('nome').notNull(),
     documento: text('documento'),
     telefone: text('telefone'),
-    /** Ex.: "Consulta cardiologia". */
+    /** Ex.: "Consulta cardiologia". Com `servicoId`, é o nome do catálogo no momento do atendimento. */
     servico: text('servico').notNull(),
+    /** Serviço do catálogo (`tenant_services`) usado no atendimento; nulo = digitado à mão. */
+    servicoId: uuid('servico_id').references(() => tenantServices.id, { onDelete: 'set null' }),
     valorTabela: money('valor_tabela').notNull(),
     descontoPercentual: integer('desconto_percentual').notNull().default(0),
     valorComPlano: money('valor_com_plano').notNull(),

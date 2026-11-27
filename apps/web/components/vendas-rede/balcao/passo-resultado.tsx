@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Banknote, FileText, Info, Pencil, QrCode as QrIcone } from 'lucide-react'
-import type { ResultadoBalcao, VendasPlanoBalcao } from '@annetec/contracts'
+import type { ResultadoBalcao, SimulacaoBalcao, VendasPlanoBalcao } from '@annetec/contracts'
 import { balcaoSimularAction } from '@/lib/actions/vendas-balcao-api'
 import { cn } from '@/lib/utils'
 import { AcaoPrincipal } from '../ui/acao-principal'
@@ -12,7 +12,8 @@ import { simularEconomia } from '../ui/simulador-economia'
 import { FOCUS_RING } from '../ui/tokens'
 import { BotaoTexto, Campo } from './campo'
 import { useBalcao } from './contexto'
-import type { DadosPessoa, PassoAtendimento } from './rascunho'
+import { safeAction } from '@/components/contratar/hooks'
+import type { DadosPessoa, PassoAtendimento, SimulacaoServico } from './rascunho'
 
 export type ExtraRegistro = { formaPagamento?: 'pix' | 'boleto'; observacoes?: string }
 
@@ -25,6 +26,9 @@ export function PassoResultado({
   dados,
   valor,
   plano,
+  servicoId,
+  simulacao,
+  aoSimular,
   enviando,
   erroGeral,
   aoRegistrar,
@@ -33,6 +37,10 @@ export function PassoResultado({
   dados: DadosPessoa
   valor: number
   plano: VendasPlanoBalcao | undefined
+  /** Serviço do catálogo: o preço com plano vem do servidor, nunca da conta local. */
+  servicoId: string | null
+  simulacao: SimulacaoServico | null
+  aoSimular: (s: SimulacaoServico) => void
   enviando: ResultadoBalcao | null
   erroGeral: string | null
   aoRegistrar: (resultado: ResultadoBalcao, extra?: ExtraRegistro) => void
@@ -43,20 +51,39 @@ export function PassoResultado({
   const [forma, setForma] = useState<'pix' | 'boleto'>('pix')
   const [motivo, setMotivo] = useState('')
   const [anual, setAnual] = useState<number | null>(null)
+  const [falhaCalculo, setFalhaCalculo] = useState(false)
+  const [tentativa, setTentativa] = useState(0)
+  const aoSimularRef = useRef(aoSimular)
+  aoSimularRef.current = aoSimular
 
-  const calc = plano ? simularEconomia(valor, plano) : null
+  // Com serviço do catálogo, vale a linha que o servidor calculou para o plano (é a que ele grava).
+  const doServidor: SimulacaoBalcao | undefined =
+    plano && servicoId && simulacao?.servicoId === servicoId ? simulacao.porPlano[plano.id] : undefined
+  const calc = plano ? (servicoId ? (doServidor ?? null) : simularEconomia(valor, plano)) : null
+  const percentual = doServidor
+    ? valor > 0
+      ? Math.round((doServidor.economiaNaConsulta / valor) * 1000) / 10
+      : 0
+    : (plano?.descontoPercentual ?? 0)
 
   useEffect(() => {
     let vivo = true
     setAnual(null)
+    setFalhaCalculo(false)
     if (!plano || valor <= 0) return
-    void balcaoSimularAction(slug, { valorTabela: valor, planoId: plano.id }).then(r => {
-      if (vivo && r.success) setAnual(r.data.find(s => s.planoId === plano.id)?.economiaAnual12 ?? null)
+    void safeAction(() => balcaoSimularAction(slug, servicoId ? { servicoId } : { valorTabela: valor, planoId: plano.id })).then(r => {
+      if (!vivo) return
+      if (!r.success) {
+        setFalhaCalculo(true)
+        return
+      }
+      setAnual(r.data.find(s => s.planoId === plano.id)?.economiaAnual12 ?? null)
+      if (servicoId) aoSimularRef.current({ servicoId, porPlano: Object.fromEntries(r.data.map(s => [s.planoId, s])) })
     })
     return () => {
       vivo = false
     }
-  }, [slug, plano, valor])
+  }, [slug, plano, valor, servicoId, tentativa])
 
   function escolher(r: ResultadoEscolhido) {
     if (r === 'vai_pensar') aoRegistrar('vai_pensar')
@@ -86,7 +113,7 @@ export function PassoResultado({
           {dados.servico || 'Serviço não informado'} ·{' '}
           <span className="font-semibold tabular-nums">{formatarMoeda(valor)}</span>
         </p>
-        {plano && calc ? (
+        {plano && (calc || servicoId) ? (
           <div
             className="flex flex-col gap-1 rounded-xl border-2 border-[var(--vr-accent,#1E2A4A)] bg-[#F5F8FC] p-3"
             aria-label={`Plano escolhido: ${plano.nome}`}
@@ -94,17 +121,28 @@ export function PassoResultado({
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-base font-bold text-foreground">Plano {plano.nome}</span>
               <span className="rounded-full bg-[#E3F6EA] px-2.5 py-0.5 text-xs font-semibold text-[#067647]">
-                −{plano.descontoPercentual} %
+                −{percentual.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} %
               </span>
             </div>
-            <p className="m-0 text-base text-foreground">
-              Consulta por <span className="font-bold tabular-nums">{formatarMoeda(calc.valorComPlano)}</span> · economia de{' '}
-              {formatarMoeda(calc.economiaNaConsulta)}
-            </p>
+            {calc ? (
+              <p className="m-0 text-base text-foreground">
+                Consulta por <span className="font-bold tabular-nums">{formatarMoeda(calc.valorComPlano)}</span> · economia de{' '}
+                {formatarMoeda(calc.economiaNaConsulta)}
+              </p>
+            ) : falhaCalculo ? (
+              <p role="alert" className="m-0 text-sm font-medium text-[#B42318]">
+                Não foi possível calcular o preço com o plano.{' '}
+                <button type="button" onClick={() => setTentativa(t => t + 1)} className={cn('font-semibold underline', FOCUS_RING)}>
+                  Tentar de novo
+                </button>
+              </p>
+            ) : (
+              <p role="status" className="m-0 text-sm text-muted-foreground">Calculando o preço com o plano…</p>
+            )}
             <p className="m-0 text-sm text-muted-foreground">
               Mensalidade {formatarMoeda(plano.precoMensal)}
               {plano.adesao ? ` · adesão ${formatarMoeda(plano.adesao)}` : ''}
-              {calc.consultasParaCompensar !== null
+              {calc && calc.consultasParaCompensar !== null
                 ? ` · compensa em ${calc.consultasParaCompensar} ${calc.consultasParaCompensar === 1 ? 'consulta' : 'consultas'}`
                 : ''}
               {anual !== null && anual > 0 ? ` · economia estimada em 12 meses: ${formatarMoeda(anual)}` : ''}

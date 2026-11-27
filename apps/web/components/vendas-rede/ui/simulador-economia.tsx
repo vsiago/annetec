@@ -54,6 +54,8 @@ export function SimuladorEconomia({
   aoMudarValor,
   aoEscolher,
   planoSelecionadoId,
+  valorFixo,
+  calculos,
   className,
 }: {
   planos: PlanoSimulavel[]
@@ -62,15 +64,22 @@ export function SimuladorEconomia({
   aoEscolher?: (plano: PlanoSimulavel, valorConsulta: number) => void
   /** Plano já escolhido: o cartão ganha borda na cor de ação e o selo "Escolhido". */
   planoSelecionadoId?: string | null
+  /**
+   * Valor já definido (serviço do catálogo): esconde o campo e usa este valor.
+   * Com `calculos`, o cartão mostra o resultado de cada plano vindo do servidor
+   * (preço fixo ou desconto próprio do serviço) em vez da conta pelo desconto padrão.
+   */
+  valorFixo?: number
+  calculos?: Record<string, ResultadoSimulacao>
   className?: string
 }) {
   const campo = useId()
   const [texto, setTexto] = useState(valorInicial > 0 ? String(valorInicial).replace('.', ',') : '')
-  const valor = lerValor(texto)
+  const valor = valorFixo !== undefined ? valorFixo : lerValor(texto)
 
   return (
     <div className={cn('flex flex-col gap-4', className)}>
-      <div className="flex flex-col gap-2">
+      <div className={cn('flex flex-col gap-2', valorFixo !== undefined && 'hidden')}>
         <label htmlFor={campo} className="text-base font-semibold text-foreground">
           Quanto custa a consulta hoje?
         </label>
@@ -101,8 +110,10 @@ export function SimuladorEconomia({
         </p>
       ) : (
         <ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 md:grid-cols-2">
-          {planos.map(plano => {
-            const r = simularEconomia(valor, plano)
+          {(calculos ? planos.filter(p => calculos[p.id]) : planos).map(plano => {
+            // Com `calculos` (serviço do catálogo) só vale o que o servidor devolveu; a conta local é só do valor digitado.
+            const r = calculos?.[plano.id] ?? simularEconomia(valor, plano)
+            const percentual = calculos?.[plano.id] && valor > 0 ? Math.round((r.economiaNaConsulta / valor) * 1000) / 10 : plano.descontoPercentual
             const escolhido = planoSelecionadoId === plano.id
             return (
               <li
@@ -119,7 +130,7 @@ export function SimuladorEconomia({
                     <span className="shrink-0 rounded-full bg-[var(--vr-accent,#1E2A4A)] px-2.5 py-0.5 text-xs font-semibold text-white">Escolhido</span>
                   ) : null}
                   <span className="shrink-0 rounded-full bg-[#E3F6EA] px-2.5 py-0.5 text-xs font-semibold text-[#067647]">
-                    −{plano.descontoPercentual} %
+                    −{percentual.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} %
                   </span>
                 </div>
                 <p className="m-0 text-sm text-muted-foreground">

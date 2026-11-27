@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { ageOn, onlyDigits } from '../common/br'
 import { paginationQuery } from '../common/pagination'
 import { cnpj, cpf, dateOnly, email, hexColor, slug, telefone, uuid } from '../common/primitives'
-import { clubPaymentMethod } from './enums'
+import { clubPaymentMethod, tenantSegment } from './enums'
 import { platformCharge, platformPlanOffer, platformPlanQuote } from './platform-billing'
 import { tenantAddress } from './tenant'
 
@@ -269,7 +269,7 @@ export const cnpjLookupResult = z.object({
   email: z.string().nullable(),
   phone: z.string().nullable(),
   partners: z.array(cnpjLookupPartner),
-  provider: z.enum(['brasilapi', 'simulated']),
+  provider: z.enum(['brasilapi', 'opencnpj', 'simulated']),
   cached: z.boolean(),
   fetchedAt: z.string().datetime(),
 })
@@ -1257,6 +1257,12 @@ export const startOnboardingInput = z
       value => (typeof value === 'string' && value.trim() === '' ? undefined : value),
       z.string().trim().toLowerCase().max(60).optional(),
     ),
+    /**
+     * Segmento do clube que será criado (`organizacao` | `clinica`). Ausente =
+     * `organizacao`. Vai para a proposta e é copiado para `tenant_profiles` no
+     * provisionamento.
+     */
+    segment: tenantSegment.optional(),
   })
   .refine(v => LEGAL_FORMS_BY_CONTRACTOR_TYPE[v.contractorType].includes(v.legalForm), {
     message: 'Forma jurídica não corresponde ao tipo de contratante',
@@ -1426,6 +1432,8 @@ export const onboardingApplicantView = z.object({
   legalForm,
   cnpj: z.string(),
   applicant: onboardingApplicant,
+  /** Segmento escolhido no início (`null` em propostas anteriores ao campo = `organizacao`). */
+  segment: tenantSegment.nullable().optional(),
   plan: z.object({
     planId: uuid.nullable(),
     expectedLives: z.number().int(),

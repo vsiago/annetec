@@ -11,7 +11,7 @@ import { itemAtivo, type ItemMenu } from './itens'
 /**
  * Casca do balcão: uma coluna centralizada (largura de leitura, `max-w-2xl`),
  * pensada para tablet ou celular na recepção. Cabeçalho com o nome da unidade
- * e quem atende; barra inferior sempre visível (Atender · Hoje · Histórico ·
+ * e quem atende; barra inferior sempre visível (Atender · Comparativo · Hoje · Histórico ·
  * Ajustes, de `itensDoBalcao`) com alvos de 64 px. Tema claro forçado.
  *
  * Props: `unidade` (nome exibido no topo), `itens`, `usuario`, `branding?`
@@ -61,8 +61,8 @@ export function BalcaoShell({
       </main>
 
       <nav aria-label="Navegação do balcão" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-white pb-[env(safe-area-inset-bottom)]">
-        <ul className="mx-auto m-0 grid h-[72px] w-full max-w-2xl list-none grid-cols-4 p-0">
-          {itens.slice(0, 4).map(item => {
+        <ul className="mx-auto m-0 grid h-[72px] w-full max-w-2xl list-none grid-cols-5 p-0">
+          {itens.slice(0, 5).map(item => {
             const Icone = ICONES[item.icon]
             const atual = itemAtivo(pathname, item.href, raiz)
             return (

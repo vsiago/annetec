@@ -4,6 +4,7 @@ import { Check } from 'lucide-react'
 import { PlanComparison } from '@/components/site/plan-comparison'
 import { PlansGrid } from '@/components/site/plans'
 import { PageHero, Section } from '@/components/site/section'
+import { ServicesSection } from '@/components/site/services-table'
 import { SiteShell } from '@/components/site/site-shell'
 import { FaqSection } from '@/components/site/trust'
 import { Guarantees, InlineCta } from '@/components/site/value-sections'
@@ -41,6 +42,7 @@ function PlansContent() {
       </Section>
 
       <PlanComparison />
+      <ServicesSection />
       <Guarantees tone="soft" />
       <FaqSection id="cobranca" eyebrow="Cobrança" title={content.billingFaq.title} items={content.billingFaq.items} />
 

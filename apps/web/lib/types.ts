@@ -2,7 +2,7 @@
 // Platform-level types (Annetec staff, operates /admin, manages tenants)
 // ---------------------------------------------------------------------------
 
-import type { PlatformRole as ContractsPlatformRole } from '@annetec/contracts'
+import type { PlatformRole as ContractsPlatformRole, TenantSegment } from '@annetec/contracts'
 
 /**
  * Papel da conta de plataforma — o mesmo de @annetec/contracts:
@@ -67,6 +67,8 @@ export interface Tenant {
   branding: TenantBranding
   planId: string
   status: TenantStatus
+  /** `organizacao` | `clinica`; a API sempre manda (opcional só para quem monta `Tenant` à mão). */
+  segment?: TenantSegment
   createdAt: Date
   trialEndsAt?: Date
 }

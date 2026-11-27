@@ -26,10 +26,12 @@ import { platformApprovalsController } from '@/modules/platform-approvals/contro
 import { platformUsersController } from '@/modules/platform-users/controller'
 import { platformSellerController } from '@/modules/platform-sales/seller-controller'
 import { platformSalesTeamController } from '@/modules/platform-sales/team-controller'
+import { servicosController } from '@/modules/servicos/controller'
 import { supportController } from '@/modules/support/controller'
 import { tenantBrandingController } from '@/modules/tenant-branding/controller'
 import { tenantPlansController } from '@/modules/tenant-plans/controller'
 import { tenantsController } from '@/modules/tenants/controller'
+import { tenantSegmentController } from '@/modules/tenants/segment-controller'
 import { tenantPublicController } from '@/modules/tenants/public-controller'
 import { usersController } from '@/modules/users/controller'
 import { vendasRedePlatformRoutes, vendasRedePublicRoutes, vendasRedeTenantPublicRoutes, vendasRedeTenantRoutes } from '@/modules/vendas-rede'
@@ -88,6 +90,7 @@ export const routes = new Hono<AppEnv>()
   .route('/api/v1/t/:tenantSlug/public/vendas', vendasRedeTenantPublicRoutes)
   .route('/api/v1/t/:tenantSlug/public', tenantPublicController)
   .route('/api/v1/t/:tenantSlug/marca', tenantBrandingController)
+  .route('/api/v1/t/:tenantSlug/segmento', tenantSegmentController)
   .route('/api/v1/t/:tenantSlug/usuarios', usersController)
   .route('/api/v1/t/:tenantSlug/contratos', contractsController)
   .route('/api/v1/t/:tenantSlug/carteirinhas', membershipCardsController)
@@ -95,6 +98,8 @@ export const routes = new Hono<AppEnv>()
   .route('/api/v1/t/:tenantSlug/financeiro', billingController)
   .route('/api/v1/t/:tenantSlug/crm', crmController)
   .route('/api/v1/t/:tenantSlug/rede', networkController)
+  // Catálogo de serviços (clínica) e preço do associado por plano; leitura pública em `/public/servicos`.
+  .route('/api/v1/t/:tenantSlug/servicos', servicosController)
   .route('/api/v1/t/:tenantSlug/atendimentos', supportController)
   .route('/api/v1/t/:tenantSlug/faturamento', clubBillingAdminController)
   .route('/api/v1/t/:tenantSlug/cliente', clubPortalController)

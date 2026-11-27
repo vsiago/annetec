@@ -18,7 +18,9 @@ import {
   Rocket,
   ShieldCheck,
   Sparkles,
+  Stethoscope,
   UserCheck,
+  Users,
   WandSparkles,
   X,
 } from 'lucide-react'
@@ -26,6 +28,8 @@ import {
   CONTRACTOR_TYPE_DESCRIPTIONS,
   CONTRACTOR_TYPE_LABELS,
   LEGAL_FORM_LABELS,
+  TENANT_SEGMENT_LABELS,
+  TENANT_SEGMENTS,
   contractorType as contractorTypeSchema,
   contractorTypeOf,
   formatBRL,
@@ -36,6 +40,7 @@ import {
   startOnboardingInput,
   type ContractorType,
   type LegalForm,
+  type TenantSegment,
 } from '@annetec/contracts'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -73,6 +78,16 @@ const TYPE_ICONS: Record<ContractorType, typeof Building2> = {
   empresa: Building2,
   entidade: Landmark,
   organizacao: HeartHandshake,
+}
+
+const SEGMENT_ICONS: Record<TenantSegment, typeof Building2> = {
+  organizacao: Users,
+  clinica: Stethoscope,
+}
+
+const SEGMENT_DESCRIPTIONS: Record<TenantSegment, string> = {
+  organizacao: 'Clube de benefícios com rede credenciada de parceiros.',
+  clinica: 'Clínica libera o catálogo de serviços com preço particular e desconto por plano.',
 }
 
 /**
@@ -118,7 +133,7 @@ function forgetReferral() {
 
 /** Em qual etapa do início cada campo do `startOnboardingInput` aparece. */
 function stepOfField(field: string): number {
-  if (field.startsWith('contractorType') || field.startsWith('legalForm')) return 0
+  if (field.startsWith('contractorType') || field.startsWith('segment') || field.startsWith('legalForm')) return 0
   if (field.startsWith('cnpj')) return 1
   if (field.startsWith('planId') || field.startsWith('expectedLives')) return 2
   return 3
@@ -135,6 +150,7 @@ export function StartFlow() {
   const [reached, setReached] = useState(0)
   const [type, setType] = useState<ContractorType | null>(null)
   const [form, setForm] = useState<LegalForm | null>(null)
+  const [segment, setSegment] = useState<TenantSegment>('organizacao')
   const [cnpj, setCnpj] = useState('')
   const [lives, setLives] = useState(500)
   const [planId, setPlanId] = useState<string | null>(null)
@@ -229,6 +245,7 @@ export function StartFlow() {
     const candidate = {
       contractorType: type,
       legalForm: form,
+      segment,
       cnpj,
       planId,
       expectedLives: lives,
@@ -303,6 +320,7 @@ export function StartFlow() {
   const facts = [
     ...(type ? [{ label: 'Contratante', value: CONTRACTOR_TYPE_LABELS[type] }] : []),
     ...(form ? [{ label: 'Forma jurídica', value: LEGAL_FORM_LABELS[form] }] : []),
+    { label: 'Tipo de negócio', value: TENANT_SEGMENT_LABELS[segment] },
     ...(onlyDigits(cnpj).length === 14 ? [{ label: 'CNPJ', value: formatCnpj(cnpj) }] : []),
     ...(receita ? [{ label: 'Razão social', value: <span className="line-clamp-2">{receita.legalName}</span> }] : []),
   ]
@@ -463,6 +481,26 @@ export function StartFlow() {
                       ) : null}
                     </div>
                   ) : null}
+
+                  <div className="space-y-3">
+                    <p className="text-sm font-semibold text-foreground">Tipo de negócio</p>
+                    <div role="radiogroup" aria-label="Tipo de negócio" className="grid gap-3 sm:grid-cols-2">
+                      {TENANT_SEGMENTS.map(option => {
+                        const Icon = SEGMENT_ICONS[option]
+                        return (
+                          <ChoiceCard
+                            key={option}
+                            selected={segment === option}
+                            onSelect={() => setSegment(option)}
+                            icon={<Icon className="size-5" />}
+                            title={TENANT_SEGMENT_LABELS[option]}
+                            description={SEGMENT_DESCRIPTIONS[option]}
+                            className="h-full"
+                          />
+                        )
+                      })}
+                    </div>
+                  </div>
                 </div>
               ) : null}
 

@@ -6,6 +6,7 @@ import {
   type ListAtendimentosBalcaoQuery,
   type PessoaBalcaoQuery,
   type SimulacaoBalcao,
+  type SimularBalcaoInput,
   type VendasAtendimentoBalcao,
   type VendasBalcaoHoje,
   type VendasLead,
@@ -27,6 +28,7 @@ import {
 } from '@/db/schema'
 import { AppError } from '@/http/errors'
 import type { ResolvedTenant } from '@/http/types'
+import { precoDoServicoNosPlanos } from '@/modules/servicos/service'
 import { getOrCreateConfig } from './config.service'
 import type { VendasCtx } from './context'
 import { assinar } from './conversao.service'
@@ -123,16 +125,25 @@ export async function listarPlanos(ctx: VendasCtx): Promise<VendasPlanoBalcao[]>
   }))
 }
 
-export async function simular(ctx: VendasCtx, input: { valorTabela: number; planoId?: string }): Promise<SimulacaoBalcao[]> {
+/**
+ * Uma linha por plano ativo (ou só o pedido). Com `servicoId`, valor de tabela e preço com plano saem
+ * do catálogo (`resolveMemberPrice`: preço fixo > desconto do serviço > desconto padrão do plano > sem
+ * desconto) e o `valorTabela` digitado é ignorado. Sem serviço, vale o desconto do plano ou o padrão do
+ * balcão sobre o valor digitado (regra de antes).
+ */
+export async function simular(ctx: VendasCtx, input: SimularBalcaoInput): Promise<SimulacaoBalcao[]> {
   const tenantId = exigeTenant(ctx)
   const config = await getOrCreateConfig('tenant', tenantId)
   const planos = await planosAtivos(tenantId, input.planoId)
   if (input.planoId && planos.length === 0) throw AppError.notFound('Plano')
+  const catalogo = input.servicoId ? await precoDoServicoNosPlanos(tenantId, input.servicoId, planos) : null
+  const valorTabela = catalogo ? catalogo.servico.privatePrice : (input.valorTabela ?? 0)
   return planos.map(plano => {
-    const descontoPercentual = descontoDoPlano(plano, config.balcaoDescontoPadrao)
     const precoMensal = numero(plano.priceMonthly)
     const adesao = adesaoDoPlano(plano)
-    const r = simularEconomiaBalcao({ valorTabela: input.valorTabela, descontoPercentual, precoMensal, adesao })
+    const resolvido = catalogo?.porPlano.get(plano.id)
+    const descontoPercentual = resolvido ? resolvido.discountPercent : descontoDoPlano(plano, config.balcaoDescontoPadrao)
+    const r = simularEconomiaBalcao({ valorTabela, descontoPercentual, precoMensal, adesao, valorComPlano: resolvido?.memberPrice })
     return {
       planoId: plano.id,
       planoNome: plano.name,
@@ -143,6 +154,10 @@ export async function simular(ctx: VendasCtx, input: { valorTabela: number; plan
       economiaNaConsulta: r.economiaNaConsulta,
       economiaAnual12: r.economiaAnual12,
       consultasParaCompensar: r.consultasParaCompensar,
+      // Só com serviço do catálogo: sem ele a resposta é a mesma de antes.
+      ...(catalogo
+        ? { valorTabela, servicoId: catalogo.servico.id, servicoNome: catalogo.servico.name, origemPreco: resolvido?.source ?? null }
+        : {}),
     }
   })
 }
@@ -168,6 +183,7 @@ async function apresentarAtendimentos(rows: VendasAtendimentoBalcaoRow[]): Promi
     documento: r.documento ?? null,
     telefone: r.telefone ?? null,
     servico: r.servico,
+    servicoId: r.servicoId ?? null,
     valorTabela: numero(r.valorTabela),
     descontoPercentual: r.descontoPercentual,
     valorComPlano: numero(r.valorComPlano),
@@ -620,19 +636,38 @@ export async function registrarAtendimento(
   }
 
   // Plano e desconto.
-  let descontoPercentual = 0
+  let plano: PlanoRow | null = null
   if (planoId) {
-    const [plano] = await db
+    const [row] = await db
       .select()
       .from(clubPlans)
       .where(and(eq(clubPlans.id, planoId), eq(clubPlans.organizationId, tenantId), eq(clubPlans.status, 'active')))
       .limit(1)
-    if (!plano) throw AppError.notFound('Plano')
-    const config = await getOrCreateConfig('tenant', tenantId)
-    descontoPercentual = descontoDoPlano(plano, config.balcaoDescontoPadrao)
+    if (!row) throw AppError.notFound('Plano')
+    plano = row
   }
-  const valorComPlano = planoId ? arredondar(input.valorTabela * (1 - descontoPercentual / 100)) : input.valorTabela
-  const dadosEvento = { servico: input.servico, valorTabela: input.valorTabela, desconto: descontoPercentual, planoId }
+  // Serviço do catálogo: nome, valor de tabela e preço com plano saem dele; sem serviço, vale o digitado.
+  const servicoId = input.servicoId ?? null
+  let servico = input.servico ?? ''
+  let valorTabela = input.valorTabela ?? 0
+  let descontoPercentual = 0
+  let valorComPlano: number
+  if (servicoId) {
+    const catalogo = await precoDoServicoNosPlanos(tenantId, servicoId, plano ? [plano] : [])
+    servico = catalogo.servico.name
+    valorTabela = catalogo.servico.privatePrice
+    const resolvido = plano ? catalogo.porPlano.get(plano.id) : undefined
+    // A coluna é inteira: o desconto efetivo vai arredondado; o valor com plano fica exato.
+    descontoPercentual = resolvido ? Math.round(resolvido.discountPercent) : 0
+    valorComPlano = resolvido ? resolvido.memberPrice : valorTabela
+  } else {
+    if (plano) {
+      const config = await getOrCreateConfig('tenant', tenantId)
+      descontoPercentual = descontoDoPlano(plano, config.balcaoDescontoPadrao)
+    }
+    valorComPlano = plano ? arredondar(valorTabela * (1 - descontoPercentual / 100)) : valorTabela
+  }
+  const dadosEvento = { servico, ...(servicoId ? { servicoId } : {}), valorTabela, desconto: descontoPercentual, planoId }
 
   // 2. Idempotência.
   const repetido = await atendimentoRecente(db, tenantId, agente.id, resultado, { documento, telefone, leadId: existente?.id ?? null }, agora)
@@ -646,8 +681,9 @@ export async function registrarAtendimento(
     nome: input.nome,
     documento: documento || null,
     telefone: telefone || null,
-    servico: input.servico,
-    valorTabela: String(input.valorTabela),
+    servico,
+    servicoId,
+    valorTabela: String(valorTabela),
     descontoPercentual,
     valorComPlano: String(valorComPlano),
     planoId,
@@ -697,7 +733,7 @@ export async function registrarAtendimento(
       await registrarEventoLead(tx, {
         leadId: lead.id,
         tipo: 'atendimento_balcao',
-        texto: `Atendimento no balcão: ${input.servico} (adesão).`,
+        texto: `Atendimento no balcão: ${servico} (adesão).`,
         dados: { ...dadosEvento, atendimentoId: row.id, assinaturaId: checkout.subscriptionId ?? null },
         porUserId: ctx.userId,
         porAgenteId: agente.id,
@@ -723,7 +759,7 @@ export async function registrarAtendimento(
           agora,
         ))
       leadId = lead.id
-      const texto = `Atendimento no balcão: ${input.servico} (${RESULTADO_BALCAO_LABELS[resultado].toLowerCase()}).`
+      const texto = `Atendimento no balcão: ${servico} (${RESULTADO_BALCAO_LABELS[resultado].toLowerCase()}).`
       const etapa = await registrarContatoBalcao(tx, ctx, lead, texto, dadosEvento, agora)
       // Lead de outro dono: só o registro no histórico; etapa, dono e próximo passo ficam como estão.
       if (!existente || proprio) {

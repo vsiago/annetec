@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { useTenant } from '@/contexts/tenant-context'
+import { ClientServicesTable } from '@/components/client/services-table'
 import { EmptyState } from '@/components/dashboard/empty-state'
 import { useClubMembership } from '@/components/client/club-membership-provider'
 import {
@@ -86,6 +87,8 @@ export default function BeneficiosPage() {
 
       {resolving && <PlanCoveragesSkeleton />}
       {clubPlan && <PlanCoverages membership={clubPlan.membership} plan={clubPlan.plan} tenantSlug={tenantSlug} />}
+
+      <ClientServicesTable membership={membership} tenantSlug={tenantSlug} />
 
       {/* All Benefits — com plano estruturado, quem diz o que vale são as coberturas acima */}
       {legacy && (

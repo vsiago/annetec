@@ -16,6 +16,7 @@ import {
   Package,
   ReceiptText,
   Settings,
+  Stethoscope,
   Target,
   TrendingUp,
   UserCog,
@@ -88,6 +89,7 @@ export const adminNavGroups: AdminNavGroup[] = [
     label: 'Produto',
     items: [
       { segment: 'planos', label: 'Planos', icon: Package, hint: 'O que o clube vende' },
+      { segment: 'servicos', label: 'Serviços', icon: Stethoscope, hint: 'Catálogo e preço particular' },
       { segment: 'beneficios', label: 'Benefícios', icon: Gift, hint: 'O que o associado recebe' },
       {
         segment: 'parceiros',

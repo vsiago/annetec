@@ -13,7 +13,8 @@ import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { PlanCoveragesTab, PlanOverviewTab, PlanRulesTab } from '@/components/admin/planos/plan-detail-tabs'
 import { PlanPeopleTab } from '@/components/admin/planos/plan-people-tab'
 import { usePlanStatusActions } from '@/components/admin/planos/plan-status-actions'
-import { LoadErrorBox, PlanBadgeChip, PlanKpis, PlanStatusBadge } from '@/components/admin/planos/plan-ui'
+import { LoadErrorBox, Panel, PlanBadgeChip, PlanKpis, PlanStatusBadge } from '@/components/admin/planos/plan-ui'
+import { PlanServiceTable } from '@/components/admin/servicos/plan-service-table'
 import { copyText, usePlanosData } from '@/components/admin/planos/use-planos-data'
 import { useTenant } from '@/contexts/tenant-context'
 import { formatInt, planBadge, statsForPlan, subscriptionsTotal } from '@/lib/adapters/planos'
@@ -216,8 +217,24 @@ function PlanoDetail() {
           </SectionTab>
         </SectionTabsList>
 
-        <TabsContent value="visao-geral" className="m-0">
+        <TabsContent value="visao-geral" className="m-0 space-y-5">
           <PlanOverviewTab plan={plan} enabledMethods={enabledMethods} editHref={editHref} />
+          <Panel
+            title="Preço por serviço"
+            description="Particular x com este plano. Para mudar, edite o plano."
+            action={
+              <Button asChild variant="outline" size="sm">
+                <Link href={`${editHref}#secao-servicos`}>Editar tabela</Link>
+              </Button>
+            }
+          >
+            <PlanServiceTable
+              slug={slug}
+              planId={plan.id}
+              defaultDiscount={plan.balcaoDescontoPercentual ?? null}
+              mode="read"
+            />
+          </Panel>
         </TabsContent>
         <TabsContent value="coberturas" className="m-0">
           <PlanCoveragesTab plan={plan} editHref={editHref} />

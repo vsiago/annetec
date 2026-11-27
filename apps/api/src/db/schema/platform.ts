@@ -1,7 +1,7 @@
 import { relations, sql } from 'drizzle-orm'
 import { boolean, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
 import type { TenantAddress, TenantBranding } from '@annetec/contracts'
-import { tenantKindEnum, tenantStatusEnum } from './enums'
+import { tenantKindEnum, tenantSegmentEnum, tenantStatusEnum } from './enums'
 import { organization } from './auth'
 
 /**
@@ -42,6 +42,8 @@ export const tenantProfiles = pgTable(
      * (índice único parcial abaixo).
      */
     kind: tenantKindEnum('kind').notNull().default('operator'),
+    /** `organizacao` (padrão) ou `clinica` — decide painel, site e balcão (catálogo de serviços). */
+    segment: tenantSegmentEnum('segment').notNull().default('organizacao'),
     trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

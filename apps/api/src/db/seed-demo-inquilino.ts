@@ -7,6 +7,7 @@ import {
   appointments,
   benefits,
   clientProfiles,
+  clubPlanServicePrices,
   clubPlans,
   leadInteractions,
   leads,
@@ -16,6 +17,8 @@ import {
   sales,
   salesGoals,
   sellerProfiles,
+  tenantProfiles,
+  tenantServices,
   user,
 } from './schema'
 import { logger } from '@/lib/logger'
@@ -43,6 +46,10 @@ if (process.env.NODE_ENV === 'production' && process.env.ALLOW_SEED_IN_PRODUCTIO
  *
  *   pnpm --filter @annetec/api demo:seed mapcard2
  *   pnpm --filter @annetec/api demo:seed mapcard2 --limpar
+ *   pnpm --filter @annetec/api demo:seed mapcard2 --clinica
+ *
+ * `--clinica` marca o inquilino como segmento `clinica` e semeia um catálogo
+ * de serviços com preços por plano (alguns fixos, alguns com desconto).
  *
  * É idempotente: rodar de novo não duplica (procura pelo e-mail/nome).
  * `--limpar` apaga o que este script criou antes de recriar.
@@ -88,6 +95,32 @@ const PLANOS = [
     descricao: 'Só odontologia, para quem já tem plano de saúde.',
     coberturas: ['Limpeza semestral', 'Restaurações', 'Urgência odontológica'],
   },
+]
+
+/** Catálogo da clínica de demonstração (`--clinica`). Preço particular em R$. */
+const SERVICOS_CLINICA = [
+  { nome: 'Consulta clínico geral', especialidade: 'Clínica Geral', preco: 150, minutos: 30 },
+  { nome: 'Consulta pediatria', especialidade: 'Pediatria', preco: 180, minutos: 30 },
+  { nome: 'Consulta cardiologia', especialidade: 'Cardiologia', preco: 250, minutos: 30 },
+  { nome: 'Consulta dermatologia', especialidade: 'Dermatologia', preco: 220, minutos: 30 },
+  { nome: 'Sessão de psicologia', especialidade: 'Psicologia', preco: 150, minutos: 50 },
+  { nome: 'Avaliação odontológica', especialidade: 'Odontologia', preco: 120, minutos: 30 },
+  { nome: 'Exames laboratoriais básicos', especialidade: 'Exames laboratoriais', preco: 80, minutos: null },
+  { nome: 'Ultrassonografia', especialidade: 'Exames de imagem', preco: 180, minutos: 30 },
+]
+
+/** `club_plans.balcao_desconto_percentual` dos planos de demonstração. */
+const DESCONTO_PADRAO_PLANO: Record<string, number> = { Essencial: 20, Plus: 35, Família: 40, Odonto: 10 }
+
+/** Exceções por plano: preço fixo (`fixo`) ou desconto próprio (`desconto`). */
+const PRECOS_POR_PLANO: { plano: string; servico: string; fixo?: number; desconto?: number }[] = [
+  { plano: 'Essencial', servico: 'Consulta clínico geral', fixo: 99 },
+  { plano: 'Plus', servico: 'Consulta clínico geral', fixo: 79 },
+  { plano: 'Plus', servico: 'Consulta cardiologia', fixo: 150 },
+  { plano: 'Plus', servico: 'Exames laboratoriais básicos', desconto: 50 },
+  { plano: 'Família', servico: 'Consulta pediatria', fixo: 90 },
+  { plano: 'Família', servico: 'Sessão de psicologia', desconto: 45 },
+  { plano: 'Odonto', servico: 'Avaliação odontológica', fixo: 0 },
 ]
 
 /** O que o associado escreveu, e o assunto sob o qual a mesa arquiva. */
@@ -304,6 +337,8 @@ async function limpar(orgId: string, slug: string) {
   await db.delete(salesGoals).where(eq(salesGoals.organizationId, orgId))
   // As mensagens caem junto por cascade na FK do chamado.
   await db.delete(appointments).where(eq(appointments.organizationId, orgId))
+  // Os preços por plano caem junto (cascade) com o serviço e com o plano.
+  await db.delete(tenantServices).where(eq(tenantServices.organizationId, orgId))
   await db.delete(clubPlans).where(eq(clubPlans.organizationId, orgId))
   await db.delete(leads).where(eq(leads.organizationId, orgId))
   await db.delete(partners).where(eq(partners.organizationId, orgId))
@@ -330,9 +365,10 @@ async function limpar(orgId: string, slug: string) {
 async function main() {
   const slug = process.argv[2]
   const deveLimpar = process.argv.includes('--limpar')
+  const comoClinica = process.argv.includes('--clinica')
 
   if (!slug) {
-    console.error('Uso: demo:seed <slug-do-inquilino> [--limpar]')
+    console.error('Uso: demo:seed <slug-do-inquilino> [--limpar] [--clinica]')
     process.exit(1)
   }
 
@@ -519,6 +555,50 @@ async function main() {
       .onConflictDoNothing()
   }
 
+  // ---- Catálogo de serviços (só com --clinica) ---------------------------
+  if (comoClinica) {
+    await db.update(tenantProfiles).set({ segment: 'clinica', updatedAt: new Date() }).where(eq(tenantProfiles.organizationId, org.id))
+    for (const [i, servico] of SERVICOS_CLINICA.entries()) {
+      await db
+        .insert(tenantServices)
+        .values({
+          organizationId: org.id,
+          name: servico.nome,
+          specialty: servico.especialidade,
+          privatePrice: servico.preco.toFixed(2),
+          durationMinutes: servico.minutos,
+          sortOrder: i,
+        })
+        .onConflictDoNothing()
+    }
+    const [planosDoClube, servicosDoClube] = await Promise.all([
+      db.select({ id: clubPlans.id, name: clubPlans.name }).from(clubPlans).where(eq(clubPlans.organizationId, org.id)),
+      db.select({ id: tenantServices.id, name: tenantServices.name }).from(tenantServices).where(eq(tenantServices.organizationId, org.id)),
+    ])
+    const planoPorNome = new Map(planosDoClube.map(p => [p.name, p.id]))
+    const servicoPorNome = new Map(servicosDoClube.map(s => [s.name, s.id]))
+    // Desconto padrão dos planos no balcão/site (sem override = vale este).
+    for (const [nome, percentual] of Object.entries(DESCONTO_PADRAO_PLANO)) {
+      const planId = planoPorNome.get(nome)
+      if (planId) await db.update(clubPlans).set({ balcaoDescontoPercentual: percentual }).where(eq(clubPlans.id, planId))
+    }
+    for (const preco of PRECOS_POR_PLANO) {
+      const planId = planoPorNome.get(preco.plano)
+      const serviceId = servicoPorNome.get(preco.servico)
+      if (!planId || !serviceId) continue
+      await db
+        .insert(clubPlanServicePrices)
+        .values({
+          organizationId: org.id,
+          planId,
+          serviceId,
+          discountPercent: preco.desconto === undefined ? null : preco.desconto.toFixed(2),
+          memberPrice: preco.fixo === undefined ? null : preco.fixo.toFixed(2),
+        })
+        .onConflictDoNothing()
+    }
+  }
+
   // ---- Fila de atendimento -----------------------------------------------
   const associados = await db
     .select({ id: member.userId, nome: user.name })
@@ -615,6 +695,7 @@ async function main() {
       (select count(*)::int from benefits where organization_id = ${org.id}) as beneficios,
       (select count(*)::int from sales_goals where organization_id = ${org.id}) as metas,
       (select count(*)::int from club_plans where organization_id = ${org.id}) as planos,
+      (select count(*)::int from tenant_services where organization_id = ${org.id}) as servicos,
       (select count(*)::int from appointments where organization_id = ${org.id}) as atendimentos`
 
   logger.info({ resumo }, 'Carteira de demonstração pronta')

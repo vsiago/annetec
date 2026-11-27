@@ -13,6 +13,7 @@ import {
   Download,
   Receipt,
   ShieldCheck,
+  Stethoscope,
   UserRoundPlus,
   UserSearch,
   UsersRound,
@@ -62,6 +63,7 @@ import { GettingStarted } from '@/components/admin/getting-started'
 import { downloadCsv } from '@/lib/download-csv'
 import { useActionData } from '@/components/admin/faturamento/use-action-data'
 import { getBillingSummaryAction } from '@/lib/actions/faturamento-api'
+import { listServicesAction } from '@/lib/actions/servicos-api'
 import { delinquencyPercent, formatBRL, formatPercent } from '@/lib/adapters/faturamento'
 
 interface OperationAlert {
@@ -90,6 +92,11 @@ export default function AdminDashboard() {
   const slug = tenant?.slug ?? ''
   const clubSummary = useActionData(slug ? () => getBillingSummaryAction(slug) : null, [slug])
   const club = clubSummary.data
+
+  // Chamada da Início para clínica sem catálogo. Falha ao contar = não mostra a chamada.
+  const clinic = tenant?.segment === 'clinica'
+  const servicesCount = useActionData(clinic && slug ? () => listServicesAction(slug) : null, [slug, clinic])
+  const catalogEmpty = servicesCount.data !== null && servicesCount.data.length === 0
 
   const clients = getAllClients(users)
   const activeClients = clients.filter(c => c.planStatus === 'active')
@@ -258,6 +265,30 @@ export default function AdminDashboard() {
       </div>
 
       <GettingStarted slug={slug} base={base} />
+
+      {tenant?.segment === 'clinica' && catalogEmpty && (
+        <Card className="border-primary/15 bg-primary/5 py-0 shadow-sm">
+          <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Stethoscope className="h-5 w-5" />
+              </span>
+              <div>
+                <h2 className="font-semibold text-foreground">Monte seu catálogo de serviços</h2>
+                <p className="text-sm text-muted-foreground">
+                  Cadastre consultas e procedimentos com o preço particular para mostrar quanto cada plano economiza.
+                </p>
+              </div>
+            </div>
+            <Button asChild className="shrink-0 gap-2">
+              <Link href={`${base}/servicos`}>
+                Montar catálogo
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       <ClubHomeBlock
         tenantSlug={slug}

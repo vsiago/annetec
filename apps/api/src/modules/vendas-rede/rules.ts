@@ -160,6 +160,8 @@ export interface EntradaSimulador {
   descontoPercentual: number
   precoMensal: number
   adesao: number
+  /** Preço com plano já resolvido (catálogo de serviços); ausente = calculado pelo desconto. */
+  valorComPlano?: number
 }
 
 export interface ResultadoSimulador {
@@ -540,7 +542,9 @@ export function estornarComissao(status: StatusComissao): 'cancelada' | 'a_desco
 // ---------------------------------------------------------------------------
 
 export function simularEconomiaBalcao(input: EntradaSimulador): ResultadoSimulador {
-  const valorComPlano = arredondarCentavos(input.valorTabela * (1 - input.descontoPercentual / 100))
+  const valorComPlano = arredondarCentavos(
+    input.valorComPlano !== undefined ? input.valorComPlano : input.valorTabela * (1 - input.descontoPercentual / 100),
+  )
   const economiaNaConsulta = arredondarCentavos(input.valorTabela - valorComPlano)
   const custoInicial = input.precoMensal + input.adesao
   return {

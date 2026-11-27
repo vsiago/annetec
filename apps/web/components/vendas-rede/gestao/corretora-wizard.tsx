@@ -18,6 +18,7 @@ import {
   WizardDialog,
   WizardSuccess,
   apiFieldErrors,
+  maskCep,
   maskCnpj,
   maskCpf,
   maskPhone,
@@ -127,6 +128,7 @@ export function CorretoraWizard({
   const [corretoraCriada, setCorretoraCriada] = useState<VendasCorretora | null>(null)
   const [criado, setCriado] = useState<{ corretora: VendasCorretora; gerente: VendasAgente; convite: ConviteResultado } | null>(null)
   const preenchidoPara = useRef('')
+  const receitaFilledRef = useRef<Record<string, string>>({})
 
   const steps = useMemo<WizardStep<Values>[]>(
     () => [
@@ -230,6 +232,8 @@ export function CorretoraWizard({
     },
   })
   const { values, setMany } = wizard
+  const valuesRef = useRef(values)
+  valuesRef.current = values
   const campo = binder(wizard)
   const preencher = preenchedor(wizard)
 
@@ -238,6 +242,7 @@ export function CorretoraWizard({
     setCriado(null)
     setCorretoraCriada(null)
     preenchidoPara.current = ''
+    receitaFilledRef.current = {}
   }, [aberto])
 
   // Consulta à Receita assim que o CNPJ fica completo e válido.
@@ -245,24 +250,55 @@ export function CorretoraWizard({
   useEffect(() => {
     if (lookup.state !== 'done') return
     const { found, result } = lookup.response
-    const digitos = onlyDigits(values.cnpj)
-    if (!found || !result || preenchidoPara.current === digitos) return
+    // A resposta é de `lookup.cnpj`: se o CNPJ já mudou, espera a resposta do novo em vez de aplicar a antiga.
+    const digitos = lookup.cnpj
+    if (onlyDigits(values.cnpj) !== digitos) return
+    if (preenchidoPara.current === digitos) return
     preenchidoPara.current = digitos
+    const anterior = receitaFilledRef.current
+    if (!found || !result) {
+      // Não encontrado: limpa o que ainda é da Receita antiga; o digitado à mão fica.
+      const limpar: Partial<Values> = {}
+      for (const [chave, valor] of Object.entries(anterior)) {
+        if (valor && String(valuesRef.current[chave as keyof Values] ?? '') === valor) (limpar as Record<string, string>)[chave] = ''
+      }
+      receitaFilledRef.current = {}
+      setMany(limpar)
+      return
+    }
     const a = result.address
+    const atual = valuesRef.current
+    const candidatos: Partial<Record<keyof Values, string>> = {
+      razaoSocial: result.legalName,
+      nomeFantasia: result.tradeName || result.legalName,
+      corrEmail: result.email ? result.email.toLowerCase() : '',
+      corrTelefone: result.phone ? maskPhone(result.phone) : '',
+      corrCep: a.cep ? maskCep(a.cep) : '',
+      corrLogradouro: a.street ?? '',
+      corrNumero: a.number ?? '',
+      corrComplemento: a.complement ?? '',
+      corrBairro: a.neighborhood ?? '',
+      corrCidade: a.city ?? '',
+      corrUf: a.state ?? '',
+    }
+    // Sobrescreve se vazio ou se ainda tem o valor que a Receita colocou antes; o digitado à mão fica.
+    const novo: Record<string, string> = {}
+    const patch: Partial<Values> = {}
+    for (const [chave, valor] of Object.entries(candidatos) as Array<[keyof Values, string]>) {
+      const cur = String(atual[chave] ?? '')
+      if (valor && (!cur.trim() || cur === anterior[chave])) {
+        ;(patch as Record<string, string>)[chave] = valor
+        novo[chave] = valor
+      } else if (anterior[chave] && cur !== anterior[chave]) {
+        // editado à mão: deixa de ser da Receita
+      } else if (cur === anterior[chave]) {
+        // Receita nova sem esse dado: limpa o antigo
+        ;(patch as Record<string, string>)[chave] = ''
+      }
+    }
+    receitaFilledRef.current = novo
     setMany(
-      {
-        razaoSocial: result.legalName,
-        nomeFantasia: result.tradeName || result.legalName,
-        ...(result.email ? { corrEmail: result.email.toLowerCase() } : {}),
-        ...(result.phone ? { corrTelefone: maskPhone(result.phone) } : {}),
-        corrCep: a.cep ?? '',
-        corrLogradouro: a.street ?? '',
-        corrNumero: a.number ?? '',
-        corrComplemento: a.complement ?? '',
-        corrBairro: a.neighborhood ?? '',
-        corrCidade: a.city ?? '',
-        corrUf: a.state ?? '',
-      },
+      patch,
       { reveal: true },
     )
   }, [lookup, values.cnpj, setMany])
@@ -296,9 +332,10 @@ export function CorretoraWizard({
         const ativa = result.registrationStatus.toUpperCase() === 'ATIVA'
         return (
           <Notice tone={ativa ? 'success' : 'warning'} role="status" title={result.legalName}>
-            {ativa
-              ? 'Dados encontrados e já preenchidos nas próximas etapas. Confira e ajuste se precisar.'
-              : `Situação cadastral: ${result.registrationStatus}. Confirme com a corretora antes de seguir.`}
+            {`Situação cadastral: ${result.registrationStatus || 'não informada'}`}
+            {result.address.city ? ` · ${result.address.city}${result.address.state ? `/${result.address.state}` : ''}` : ''}
+            {'. Dados da Receita Federal já preenchidos nas próximas etapas: confira e edite se precisar.'}
+            {ativa ? '' : ' A situação não é ativa: confirme com a corretora antes de seguir (você pode continuar).'}
           </Notice>
         )
       }
@@ -419,6 +456,7 @@ export function CorretoraWizard({
                 setCriado(null)
                 setCorretoraCriada(null)
                 preenchidoPara.current = ''
+    receitaFilledRef.current = {}
                 wizard.reset()
               }}
             >

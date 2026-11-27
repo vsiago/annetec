@@ -63,6 +63,21 @@ export const tenantKind = z.enum(['operator', 'platform'])
 export type TenantKind = z.infer<typeof tenantKind>
 
 /**
+ * Segmento de negócio do inquilino. Decide o que o painel, o site e o balcão
+ * mostram: `organizacao` (padrão) é o clube de benefícios clássico;
+ * `clinica` é a clínica/unidade de saúde que vende planos de desconto e tem
+ * catálogo de serviços com preço particular (`tenant_services`).
+ */
+export const TENANT_SEGMENTS = ['organizacao', 'clinica'] as const
+export const tenantSegment = z.enum(TENANT_SEGMENTS)
+export type TenantSegment = z.infer<typeof tenantSegment>
+
+export const TENANT_SEGMENT_LABELS: Record<TenantSegment, string> = {
+  organizacao: 'Organização',
+  clinica: 'Clínica',
+}
+
+/**
  * Status de contrato normalizado. A Digital Saúde devolve
  * `statusContrato: { id, nome }` com texto livre; o mapper reduz para este
  * conjunto e guarda o original em `upstreamStatus`.

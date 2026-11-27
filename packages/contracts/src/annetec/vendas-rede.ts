@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { paginationQuery } from '../common/pagination'
 import { cnpj, cpf, dateOnly, email, numeroDocumento, telefone, uf, uuid } from '../common/primitives'
+import { servicePriceSource } from './servicos'
 
 /**
  * REDE COMERCIAL (`vendas-rede`): força de vendas hierárquica (master, gerente,
@@ -661,11 +662,21 @@ export const DEFAULT_VENDAS_CONFIG = {
 // Balcão
 // ---------------------------------------------------------------------------
 
-/** `POST /balcao/simular`. */
-export const simularBalcaoInput = z.object({
-  valorTabela: z.number().positive().max(1_000_000),
-  planoId: uuid.optional(),
-})
+/**
+ * `POST /balcao/simular`. Com `servicoId` (catálogo `tenant_services`), o valor de
+ * tabela e o desconto de cada plano saem do catálogo (`resolveMemberPrice`) e o
+ * `valorTabela` digitado é ignorado; sem ele, vale o `valorTabela` (obrigatório).
+ */
+export const simularBalcaoInput = z
+  .object({
+    valorTabela: z.number().positive().max(1_000_000).optional(),
+    planoId: uuid.optional(),
+    servicoId: uuid.optional(),
+  })
+  .refine(v => v.servicoId !== undefined || v.valorTabela !== undefined, {
+    message: 'Informe o valor de tabela ou escolha o serviço',
+    path: ['valorTabela'],
+  })
 export type SimularBalcaoInput = z.infer<typeof simularBalcaoInput>
 
 export const simulacaoBalcao = z.object({
@@ -678,6 +689,13 @@ export const simulacaoBalcao = z.object({
   economiaNaConsulta: z.number(),
   economiaAnual12: z.number(),
   consultasParaCompensar: z.number().nullable(),
+  // Os quatro abaixo só vêm quando a simulação usou `servicoId` (catálogo).
+  /** Preço particular do serviço (o valor de tabela usado). */
+  valorTabela: z.number().optional(),
+  servicoId: uuid.nullable().optional(),
+  servicoNome: z.string().nullable().optional(),
+  /** De onde saiu o preço com plano (`resolveMemberPrice`). */
+  origemPreco: servicePriceSource.nullable().optional(),
 })
 export type SimulacaoBalcao = z.infer<typeof simulacaoBalcao>
 
@@ -689,21 +707,35 @@ export const pessoaBalcaoQuery = z
   .refine(v => Boolean(v.documento || v.telefone), { message: 'Informe CPF ou celular', path: ['documento'] })
 export type PessoaBalcaoQuery = z.infer<typeof pessoaBalcaoQuery>
 
-/** `POST /balcao/atendimentos`. */
-export const atendimentoBalcaoInput = z.object({
-  nome: z.string().trim().min(2).max(160),
-  documento: documentoOpcional,
-  telefone: telefoneOpcional,
-  servico: z.string().trim().min(2).max(160),
-  valorTabela: z.number().min(0).max(1_000_000),
-  planoId: uuid.nullable().optional(),
-  resultado: resultadoBalcao,
-  observacoes: textoOpcional(1000),
-  email: emailOpcional,
-  dataNascimento: z.preprocess(vazioParaNulo, dateOnly.nullable().optional()),
-  /** Só vale para `resultado = assinou` (padrão: `pix`). Cartão exige o link de adesão. */
-  formaPagamento: z.enum(['pix', 'boleto']).optional(),
-})
+/**
+ * `POST /balcao/atendimentos`. Com `servicoId`, nome do serviço, valor de tabela e
+ * desconto saem do catálogo (`servico`/`valorTabela` enviados são ignorados); sem
+ * ele, `servico` e `valorTabela` são obrigatórios, como antes.
+ */
+export const atendimentoBalcaoInput = z
+  .object({
+    nome: z.string().trim().min(2).max(160),
+    documento: documentoOpcional,
+    telefone: telefoneOpcional,
+    servico: z.string().trim().min(2).max(160).optional(),
+    valorTabela: z.number().min(0).max(1_000_000).optional(),
+    /** Serviço do catálogo (`tenant_services.id`). */
+    servicoId: uuid.nullable().optional(),
+    planoId: uuid.nullable().optional(),
+    resultado: resultadoBalcao,
+    observacoes: textoOpcional(1000),
+    email: emailOpcional,
+    dataNascimento: z.preprocess(vazioParaNulo, dateOnly.nullable().optional()),
+    /** Só vale para `resultado = assinou` (padrão: `pix`). Cartão exige o link de adesão. */
+    formaPagamento: z.enum(['pix', 'boleto']).optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.servicoId) return
+    if (v.servico === undefined) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['servico'], message: 'Informe o serviço' })
+    if (v.valorTabela === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['valorTabela'], message: 'Informe o valor de tabela' })
+    }
+  })
 export type AtendimentoBalcaoInput = z.infer<typeof atendimentoBalcaoInput>
 
 export const listAtendimentosBalcaoQuery = paginationQuery.extend({
@@ -1146,6 +1178,8 @@ export const vendasAtendimentoBalcao = z.object({
   documento: z.string().nullable(),
   telefone: z.string().nullable(),
   servico: z.string(),
+  /** Serviço do catálogo usado (`null` = digitado à mão ou atendimento anterior ao catálogo). */
+  servicoId: uuid.nullable().optional(),
   valorTabela: z.number(),
   descontoPercentual: z.number(),
   valorComPlano: z.number(),

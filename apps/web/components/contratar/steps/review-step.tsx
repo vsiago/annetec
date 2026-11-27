@@ -8,6 +8,7 @@ import {
   LEGAL_FORM_LABELS,
   ONBOARDING_SECTION_LABELS,
   PERSON_POSITION_LABELS,
+  TENANT_SEGMENT_LABELS,
   formatBRL,
   formatCep,
   formatPhone,
@@ -123,7 +124,8 @@ export function ReviewStep({ ctx }: { ctx: StepContext }) {
             <strong>{company?.legalName ?? view.receita?.legalName ?? 'Razão social a informar'}</strong> · CNPJ {formatCnpj(view.cnpj)}
           </p>
           <p>
-            {CONTRACTOR_TYPE_LABELS[view.contractorType]} · {LEGAL_FORM_LABELS[view.legalForm]}
+            {CONTRACTOR_TYPE_LABELS[view.contractorType]} · {LEGAL_FORM_LABELS[view.legalForm]} ·{' '}
+            {TENANT_SEGMENT_LABELS[view.segment ?? 'organizacao']}
           </p>
           {company ? (
             <>

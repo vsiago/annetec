@@ -40,6 +40,7 @@ import {
   successButton,
   useCepLookup,
   useWizard,
+  type FieldBinding,
   type WizardStep,
 } from '@/components/admin-platform/ui/wizard'
 import { BrandImageUploader } from '@/components/branding/brand-image-uploader'
@@ -233,14 +234,16 @@ function BrandPreview({
 }
 
 function receitaMessage(filled: string[]): string {
-  const legal = filled.includes('legalName')
-  const other = filled.some(key => key !== 'legalName')
-  if (legal && other) {
-    return 'Preenchemos a razão social e, na próxima etapa, o contato e o endereço com os dados da Receita. Confira antes de continuar.'
+  const list: string[] = []
+  if (filled.includes('legalName')) list.push('a razão social')
+  if (filled.includes('name')) list.push('o nome do clube')
+  if (filled.includes('email') || filled.includes('phone')) list.push('o contato')
+  if (filled.some(key => ['cep', 'street', 'number', 'complement', 'neighborhood', 'city', 'state'].includes(key))) {
+    list.push('o endereço')
   }
-  if (legal) return 'Preenchemos a razão social com o nome registrado na Receita. Confira antes de continuar.'
-  if (other) return 'Preenchemos o contato e o endereço da próxima etapa com os dados da Receita.'
-  return 'Os campos já estavam preenchidos, então nada foi trocado.'
+  if (list.length === 0) return 'Os campos já estavam preenchidos, então nada foi trocado.'
+  const joined = list.length > 1 ? `${list.slice(0, -1).join(', ')} e ${list[list.length - 1]}` : list[0]
+  return `Preenchemos ${joined} com os dados da Receita (o contato e o endereço ficam na próxima etapa). Tudo pode ser editado — confira antes de continuar.`
 }
 
 /** Miniatura do arquivo escolhido (URL de objeto, liberada ao sair da tela). */
@@ -417,15 +420,19 @@ export function ClubWizard({
   const filledFor = useRef('')
   const valuesRef = useRef(values)
   valuesRef.current = values
+  const slugEditedRef = useRef(slugEdited)
+  slugEditedRef.current = slugEdited
 
   useEffect(() => {
     if (lookup.state !== 'done') return
     const result = lookup.response.result
-    const digits = onlyDigits(valuesRef.current.document)
+    const digits = lookup.cnpj
+    if (onlyDigits(valuesRef.current.document) !== digits) return
     if (!lookup.response.found || !result || filledFor.current === digits) return
     filledFor.current = digits
     const state = result.address.state?.toUpperCase() ?? ''
     const proposed: Partial<ClubValues> = {
+      name: result.tradeName?.trim() || result.legalName,
       legalName: result.legalName,
       cep: result.address.cep ? maskCep(result.address.cep) : '',
       street: result.address.street ?? '',
@@ -444,8 +451,10 @@ export function ClubWizard({
       if (!next) continue
       const now = current[key]
       // Só preenche o que está vazio ou o que a consulta anterior tinha preenchido.
-      if (now.trim() === '' || now === autofill.current[key]) patch[key] = next
+      if (now.trim() === '' || now === autofill.current[key]) (patch as Record<string, string>)[key] = next
     }
+    // O endereço do site acompanha o nome vindo da Receita, a menos que tenha sido editado à mão (mesma regra de `onNameChange`).
+    if (patch.name && (!slugEditedRef.current || !current.slug.trim())) patch.slug = slugify(patch.name)
     autofill.current = proposed
     setMany(patch, { reveal: true })
     setReceitaFilled(Object.keys(patch))
@@ -484,6 +493,18 @@ export function ClubWizard({
 
     return (
       <FieldGrid>
+        <ChoiceField
+          {...(wizard.field('segment') as unknown as FieldBinding<string>)}
+          label="Tipo de negócio"
+          required
+          span={12}
+          columns={2}
+          options={[
+            { value: 'organizacao', title: 'Organização', icon: Building2 },
+            { value: 'clinica', title: 'Clínica', icon: ShieldCheck },
+          ]}
+          hint="Clínica libera o catálogo de serviços com preço particular e desconto por plano."
+        />
         <TextField
           {...wizard.field('name')}
           onValueChange={onNameChange}
@@ -640,7 +661,7 @@ export function ClubWizard({
 
   const renderContactStep = () => (
     <FieldGrid>
-      {receitaFilled.some(key => key !== 'legalName') ? (
+      {receitaFilled.some(key => key !== 'legalName' && key !== 'name') ? (
         <Notice tone="info" icon={Info}>
           Alguns campos vieram da Receita Federal. Confira e ajuste o que precisar — o contato do clube pode ser diferente
           do cadastro na Receita.
@@ -862,6 +883,7 @@ export function ClubWizard({
     return (
       <ReviewList>
         <ReviewSection title="Clube" icon={Building2} onEdit={() => wizard.goToStep('clube')}>
+          <ReviewItem label="Tipo de negócio" value={values.segment === 'clinica' ? 'Clínica' : 'Organização'} />
           <ReviewItem label="Nome do clube" value={values.name.trim()} />
           <ReviewItem label="Endereço do site" value={<span className="font-mono">{site}</span>} />
           <ReviewItem label="CNPJ" value={maskCnpj(values.document)} />

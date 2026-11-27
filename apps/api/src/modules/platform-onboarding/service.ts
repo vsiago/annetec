@@ -218,6 +218,7 @@ export async function startProposal(input: StartOnboardingInput, meta: RequestMe
       tradeName: receita?.tradeName ?? null,
       planId: input.planId,
       expectedLives: input.expectedLives,
+      segment: input.segment ?? 'organizacao',
       applicant: input.applicant,
       receitaSnapshot: receita,
       receitaCheckedAt: receita ? now : null,

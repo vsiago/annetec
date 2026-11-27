@@ -35,6 +35,7 @@ import {
 } from 'drizzle-orm/pg-core'
 import { organization } from './auth'
 import { clubPaymentMethodEnum } from './club-billing'
+import { tenantSegmentEnum } from './enums'
 import { tenantPlans } from './platform'
 import { platformFiles } from './platform-infra'
 import { vendasAgentes, vendasLeads } from './vendas-rede'
@@ -141,6 +142,8 @@ export const platformOnboardingProposals = pgTable(
     tradeName: text('trade_name'),
     planId: text('plan_id').references(() => tenantPlans.id, { onDelete: 'set null' }),
     expectedLives: integer('expected_lives').notNull().default(0),
+    /** Segmento escolhido no início; copiado para `tenant_profiles.segment` (nulo = `organizacao`). */
+    segment: tenantSegmentEnum('segment'),
     /** Forma da ativação e da recorrência. */
     paymentMethod: clubPaymentMethodEnum('payment_method'),
     applicant: jsonb('applicant').$type<OnboardingApplicant>().notNull(),

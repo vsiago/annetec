@@ -1,14 +1,15 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
-import { CheckCircle2, Clock3, ExternalLink, MessageCircle } from 'lucide-react'
-import { formatBoletoLine, type CheckoutResult, type ResultadoBalcao, type VendasPlanoBalcao } from '@annetec/contracts'
+import { useEffect, useRef, useState } from 'react'
+import { CheckCircle2, Clock3, ExternalLink, MessageCircle, Smartphone } from 'lucide-react'
+import { formatBoletoLine, type CheckoutResult, type ResultadoBalcao, type SimulacaoBalcao, type VendasPlanoBalcao } from '@annetec/contracts'
 import { AcaoPrincipal } from '../ui/acao-principal'
 import { CopiarBotao } from '../ui/copiar-botao'
-import { formatarMoeda, primeiroNome } from '../ui/mascaras'
+import { formatarCpf, formatarMoeda, primeiroNome } from '../ui/mascaras'
 import { QrCode } from '../ui/qr-code'
 import { simularEconomia } from '../ui/simulador-economia'
 import { montarWaLink } from '../ui/wa-link'
+import { useBalcao } from './contexto'
 
 export type ConcluidoInfo = {
   resultado: ResultadoBalcao
@@ -17,6 +18,12 @@ export type ConcluidoInfo = {
   servico: string
   valorTabela: number
   plano?: VendasPlanoBalcao
+  /** Cálculo do servidor para o plano (serviço do catálogo). Sem ele e com `comCatalogo`, a mensagem não cita preço com plano. */
+  simulacao?: SimulacaoBalcao
+  comCatalogo?: boolean
+  /** CPF e e-mail do cliente (o login do portal do associado usa os dois). */
+  documento?: string
+  email?: string
   checkout: CheckoutResult | null
   forma?: 'pix' | 'boleto'
   unidade: string
@@ -43,14 +50,21 @@ function textoOferta(info: ConcluidoInfo): string {
   if (!info.plano) {
     return `${abertura} Quando quiser conhecer nossos planos, é só responder esta mensagem.`
   }
-  const r = simularEconomia(info.valorTabela, info.plano)
   const servico = info.servico ? info.servico.toLowerCase() : 'o atendimento'
   const adesao = info.plano.adesao ? ` + adesão de ${formatarMoeda(info.plano.adesao)}` : ''
+  const mensalidade = `Mensalidade de ${formatarMoeda(info.plano.precoMensal)}${adesao}. Quando decidir, é só responder esta mensagem.`
+  // Com serviço do catálogo vale o cálculo do servidor (preço fixo, desconto do serviço ou do plano); sem ele, a conta local.
+  const r = info.simulacao ?? (info.comCatalogo ? null : simularEconomia(info.valorTabela, info.plano))
+  if (!r) return `${abertura} O valor de hoje para ${servico} é ${formatarMoeda(info.valorTabela)}. Com o plano ${info.plano.nome} você tem condições especiais. ${mensalidade}`
+  const percentual = info.simulacao
+    ? info.valorTabela > 0
+      ? Math.round((info.simulacao.economiaNaConsulta / info.valorTabela) * 1000) / 10
+      : 0
+    : info.plano.descontoPercentual
   return (
     `${abertura} O valor de hoje para ${servico} é ${formatarMoeda(info.valorTabela)}. ` +
-    `Com o plano ${info.plano.nome} ficaria ${formatarMoeda(r.valorComPlano)} (−${info.plano.descontoPercentual} %), ` +
-    `uma economia de ${formatarMoeda(r.economiaNaConsulta)} já na primeira consulta. ` +
-    `Mensalidade de ${formatarMoeda(info.plano.precoMensal)}${adesao}. Quando decidir, é só responder esta mensagem.`
+    `Com o plano ${info.plano.nome} ficaria ${formatarMoeda(r.valorComPlano)} (−${percentual.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} %), ` +
+    `uma economia de ${formatarMoeda(r.economiaNaConsulta)} já na primeira consulta. ${mensalidade}`
   )
 }
 
@@ -59,6 +73,41 @@ function validade(expiresAt: string | null | undefined): string | null {
   const d = new Date(expiresAt)
   if (Number.isNaN(d.getTime())) return null
   return `Válido até ${d.toLocaleDateString('pt-BR')} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+}
+
+/** "•••.456.789-••": o suficiente para a pessoa se reconhecer sem expor o CPF inteiro na tela. */
+function cpfMascarado(documento: string | undefined): string {
+  const f = formatarCpf(documento)
+  return f.length === 14 ? `•••.${f.slice(4, 11)}-••` : f
+}
+
+/** Acesso ao portal do associado: link de login com CPF e e-mail, botão copiar e QR do link. */
+function AcessoCliente({ info }: { info: ConcluidoInfo }) {
+  const { slug } = useBalcao()
+  const [origem, setOrigem] = useState('')
+  useEffect(() => setOrigem(window.location.origin), [])
+  const link = `${origem}/${slug}/login`
+  return (
+    <section aria-labelledby="acesso-cliente" className="flex flex-col gap-3 rounded-3xl border border-border bg-white p-5">
+      <h2 id="acesso-cliente" className="m-0 flex items-center gap-2 text-xl font-bold text-foreground">
+        <Smartphone className="size-6" aria-hidden="true" /> Acesso do cliente
+      </h2>
+      <p className="m-0 text-base text-foreground">
+        O portal do associado já está liberado. Entre em <span className="break-all font-semibold">{link}</span> com o CPF{' '}
+        <span className="font-semibold tabular-nums">{cpfMascarado(info.documento)}</span>
+        {info.email ? (
+          <>
+            {' '}e o e-mail <span className="break-all font-semibold">{info.email}</span>
+          </>
+        ) : null}
+        .
+      </p>
+      <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-center">
+        {origem ? <QrCode valor={link} tamanho={128} titulo="QR code do link de acesso ao portal do associado" /> : null}
+        <CopiarBotao texto={link} rotulo="Copiar link de acesso" mensagem="Link copiado" className="min-h-14 w-full text-base sm:w-auto" />
+      </div>
+    </section>
+  )
 }
 
 /** Tela final: confirmação (aria-live), pagamento da assinatura ou resumo do "vai pensar" e "Novo atendimento". */
@@ -164,6 +213,8 @@ export function Concluido({ info, aoNovo }: { info: ConcluidoInfo; aoNovo: () =>
           Enviar pelo WhatsApp
         </AcaoPrincipal>
       ) : null}
+
+      {ehAssinatura ? <AcessoCliente info={info} /> : null}
 
       {info.resultado === 'vai_pensar' ? (
         <section aria-label="Resumo para enviar" className="flex flex-col gap-3 rounded-3xl border border-border bg-white p-5">

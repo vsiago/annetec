@@ -14,6 +14,9 @@ export const tenantStatusEnum = pgEnum('tenant_status', ['trial', 'active', 'sus
 /** `operator` = inquilino/administradora; `platform` = a própria Annetec operando. */
 export const tenantKindEnum = pgEnum('tenant_kind', ['operator', 'platform'])
 
+/** Segmento do inquilino: `organizacao` (clube clássico, padrão) ou `clinica` (catálogo de serviços). */
+export const tenantSegmentEnum = pgEnum('tenant_segment', ['organizacao', 'clinica'])
+
 export const contractStatusEnum = pgEnum('contract_status', [
   'pendente',
   'produzido',

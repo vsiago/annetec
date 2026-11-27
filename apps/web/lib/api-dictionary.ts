@@ -408,6 +408,40 @@ export const annetecModules: ApiModule[] = [
     ],
   },
   {
+    title: 'Serviços da Clínica',
+    prefix: '/api/v1/t/:tenantSlug/servicos',
+    controllerRef: 'servicosController',
+    summary: 'Catálogo de serviços do clube (segmento clínica) e preço do associado por plano. Só admin; a leitura pública fica em /public/servicos.',
+    sections: [
+      {
+        heading: 'Serviços e preço por plano',
+        items: [
+          { method: 'GET', route: '/', description: 'Catálogo de serviços do clube (ativos e inativos), com o preço particular.', access: 'admin' },
+          { method: 'POST', route: '/', description: 'Cria um serviço no catálogo. Nome repetido responde 409.', access: 'admin' },
+          { method: 'PATCH', route: '/:id', description: 'Edita um serviço (nome, especialidade, preço particular, duração, ativo).', access: 'admin' },
+          { method: 'DELETE', route: '/:id', description: 'Apaga o serviço e os preços por plano dele.', access: 'admin' },
+          { method: 'POST', route: '/sugeridos', description: 'Cria os serviços do catálogo sugerido que ainda não existem; devolve quantos criou e pulou.', access: 'admin' },
+          { method: 'GET', route: '/planos/:planId', description: 'Serviços ativos com o que o plano define e o preço resolvido (desconto padrão, desconto próprio ou preço fixo).', access: 'admin' },
+          { method: 'PUT', route: '/planos/:planId', description: 'Grava em lote o desconto ou o preço fixo por serviço no plano; os dois nulos removem a exceção.', access: 'admin' },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'Tipo de negócio do clube',
+    prefix: '/api/v1/t/:tenantSlug/segmento',
+    controllerRef: 'tenantSegmentController',
+    summary: 'O admin do clube troca o tipo de negócio (organização ou clínica). Clínica libera o catálogo de serviços.',
+    sections: [
+      {
+        heading: 'Segmento',
+        items: [
+          { method: 'PATCH', route: '/', description: 'Troca o tipo de negócio (segment: organizacao | clinica); devolve o cadastro do clube.', access: 'admin' },
+        ],
+      },
+    ],
+  },
+  {
     title: 'Inquilino Público',
     prefix: '/api/v1/t/:tenantSlug/public',
     controllerRef: 'tenantPublicController',
@@ -421,6 +455,7 @@ export const annetecModules: ApiModule[] = [
           { method: 'GET', route: '/parceiros', description: 'Rede credenciada exibida na vitrine do clube.', access: 'público' },
           { method: 'GET', route: '/beneficios', description: 'Benefícios exibidos na vitrine do clube.', access: 'público' },
           { method: 'GET', route: '/planos', description: 'Planos ativos do clube para a vitrine (preço e coberturas).', access: 'público' },
+          { method: 'GET', route: '/servicos', description: 'Comparação "particular x com plano" dos serviços ativos, para o site do clube.', access: 'público' },
           { method: 'POST', route: '/leads', description: '"Quero ser associado" / "Proposta para empresas" da vitrine: grava o lead no funil do inquilino sem devolvê-lo.', access: 'público' },
         ],
       },

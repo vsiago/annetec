@@ -359,6 +359,7 @@ async function ensureTenantProfile(organizationId: string, proposal: ProposalRow
       branding: brandingOf(brand),
       planId: proposal.planId,
       status: 'active',
+      segment: proposal.segment ?? 'organizacao',
     })
     .onConflictDoNothing()
 }
@@ -438,6 +439,7 @@ async function ensureOrganization(
     branding: brandingOf(brand),
     planId: proposal.planId!,
     status: 'active',
+    segment: proposal.segment ?? 'organizacao',
     ownerName: brand.admin.name,
     ownerEmail: adminEmail,
   }

@@ -89,6 +89,7 @@ describe('lookupCnpj', () => {
     fetchMock.mockReset()
     vi.stubGlobal('fetch', fetchMock)
     env.CNPJ_LOOKUP_PROVIDER = 'brasilapi'
+    env.CNPJ_LOOKUP_FALLBACK_PROVIDER = 'none'
   })
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -136,5 +137,88 @@ describe('lookupCnpj', () => {
     expect(a.result?.openingDate).toBe(b.result?.openingDate)
     expect(syntheticCnpjLookup('19131243000197').legalName).toMatch(/^EMPRESA SIMULADA/)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('lookupCnpj com fallback OpenCNPJ', () => {
+  const fetchMock = vi.fn()
+  const OPEN_BODY = {
+    cnpj: '19131243000197',
+    razao_social: 'OPEN KNOWLEDGE BRASIL',
+    nome_fantasia: 'REDE PELO CONHECIMENTO LIVRE',
+    situacao_cadastral: 'Ativa',
+    data_inicio_atividade: '2013-10-03',
+    cnae_principal: '9430800',
+    cnaes: [
+      { codigo: '9430800', descricao: 'Associações de defesa de direitos', is_principal: true },
+      { codigo: '9493600', descricao: 'Organizações associativas', is_principal: false },
+    ],
+    codigo_natureza_juridica: '3999',
+    tipo_logradouro: 'ALAMEDA',
+    logradouro: 'SANTOS',
+    numero: '1978',
+    cep: '04547006',
+    uf: 'SP',
+    municipio: 'SAO PAULO',
+    email: 'CONTATO@OKFN.ORG',
+    telefones: [
+      { ddd: '11', numero: '23851939', is_fax: false },
+      { ddd: '11', numero: '23851940', is_fax: true },
+    ],
+    capital_social: '1000,50',
+    porte_empresa: 'Demais',
+    opcao_mei: 'N',
+    QSA: [{ nome_socio: 'NATALIA', cnpj_cpf_socio: '***059967**', qualificacao_socio: 'Presidente', data_entrada_sociedade: '2019-02-14' }],
+  }
+  beforeEach(() => {
+    clearCnpjCache()
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+    env.CNPJ_LOOKUP_PROVIDER = 'brasilapi'
+    env.CNPJ_LOOKUP_FALLBACK_PROVIDER = 'opencnpj'
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('BrasilAPI falha (5xx) → OpenCNPJ responde e é mapeada', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response('erro', { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(OPEN_BODY), { status: 200 }))
+    const response = await lookupCnpj('19131243000197')
+    expect(response.found).toBe(true)
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe('https://api.opencnpj.org/19131243000197')
+    expect(response.result).toMatchObject({
+      legalName: 'OPEN KNOWLEDGE BRASIL',
+      registrationStatus: 'ATIVA',
+      mainCnae: { code: '9430800' },
+      phone: '1123851939',
+      email: 'contato@okfn.org',
+      shareCapital: 1000.5,
+      mei: false,
+      provider: 'opencnpj',
+    })
+    expect(response.result?.secondaryCnaes).toEqual([{ code: '9493600', description: 'Organizações associativas' }])
+  })
+
+  it('BrasilAPI 404 → OpenCNPJ acha', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response('{}', { status: 404 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(OPEN_BODY), { status: 200 }))
+    expect((await lookupCnpj('19131243000197')).found).toBe(true)
+  })
+
+  it('ambas falham → unavailable; BrasilAPI 404 e OpenCNPJ fora → não encontrado', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('x', { status: 502 })).mockResolvedValueOnce(new Response('x', { status: 500 }))
+    expect(await lookupCnpj('19131243000197')).toMatchObject({ found: false, unavailable: true, result: null })
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 404 })).mockRejectedValueOnce(new Error('rede'))
+    expect(await lookupCnpj('19131243000197')).toMatchObject({ found: false, unavailable: false })
+  })
+
+  it('fallback "none" não chama a OpenCNPJ', async () => {
+    env.CNPJ_LOOKUP_FALLBACK_PROVIDER = 'none'
+    fetchMock.mockResolvedValueOnce(new Response('x', { status: 502 }))
+    expect(await lookupCnpj('19131243000197')).toMatchObject({ unavailable: true })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })

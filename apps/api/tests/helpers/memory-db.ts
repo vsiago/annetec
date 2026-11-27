@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { getTableColumns } from 'drizzle-orm'
+import { getTableColumns, getTableName } from 'drizzle-orm'
 
 /**
  * Banco FALSO em memória que INTERPRETA as consultas do drizzle (nenhuma
@@ -254,6 +254,10 @@ export function createMemoryDb(options: MemoryDbOptions) {
         }
         const limit = arg('limit')?.[0] as number | undefined
         if (limit !== undefined) contexts = contexts.slice(0, limit)
+        // `select()` sem campos COM join: como o drizzle, uma chave por tabela (`{ organization, tenant_profiles }`).
+        if (!fields && ops.some(item => item.name === 'leftJoin' || item.name === 'innerJoin')) {
+          return contexts.map(ctx => Object.fromEntries([...ctx].map(([t, row]) => [getTableName(t as never), row ? { ...row } : null])))
+        }
         return contexts.map(ctx => project(fields, ctx, base))
       }
 

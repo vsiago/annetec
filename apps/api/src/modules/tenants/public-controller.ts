@@ -12,6 +12,7 @@ import { json, query } from '@/http/validate'
 import { recordAudit } from '@/lib/audit'
 import { rateLimit } from '@/lib/rate-limit'
 import { toBenefit, toPartner } from '@/modules/network/controller'
+import { servicosService } from '@/modules/servicos/service'
 import { listPublicClubPlans } from './public-club-plans'
 import { capturePublicLead, PUBLIC_LEAD_BODY_MAX, publicLeadInput } from './public-leads'
 import { tenantsService } from './service'
@@ -75,6 +76,16 @@ export const tenantPublicController = new Hono<AppEnv>()
   .get('/planos', async c => {
     const tenant = await tenantPublico(c.req.param('tenantSlug'))
     return ok(c, await listPublicClubPlans(tenant.id))
+  })
+
+  /**
+   * Catálogo de serviços da clínica com o preço particular e o preço do
+   * associado em cada plano ativo (`servicesComparison`). Só serviço e plano
+   * ATIVOS: é a tabela "particular × com plano" da página de venda.
+   */
+  .get('/servicos', async c => {
+    const tenant = await tenantPublico(c.req.param('tenantSlug'))
+    return ok(c, await servicosService.comparison(tenant.id, tenant.segment))
   })
 
   /**
