@@ -17,6 +17,7 @@
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx src/db/seed.ts",
     "demo:seed": "tsx src/db/seed-demo-inquilino.ts",
+    "demo:seed:clinica": "tsx src/db/seed-demo-clinica.ts",
     "demo:billing": "tsx src/db/seed-clube-faturamento.ts",
     "demo:planos": "tsx src/db/seed-planos-completos.ts",
     "demo:propostas": "tsx src/db/seed-plataforma-propostas.ts",
